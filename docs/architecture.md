@@ -4,12 +4,18 @@ How the plugin discovers Claude Code sessions, derives state, and renders icons.
 
 ## Session discovery
 
-Claude Code drops one JSON file per running CLI session under `~/.claude/sessions/<pid>.json`. The plugin reads that directory once per second, batches a `kill -0 <pid>` check to filter out stale files, sorts the live sessions by `startedAt`, and renders an SVG per Stream Deck slot via `setImage`.
+Claude Code drops one JSON file per running CLI session under `~/.claude/sessions/<pid>.json`. The plugin reads that directory once per second, checks each PID's liveness (no child process) to filter out stale files, sorts the live sessions by `startedAt`, and renders an SVG per Stream Deck slot via `setImage`.
 
 When the plugin runs on a Windows host, two session directories are scanned in parallel:
 
-- WSL sessions, read over a `\\wsl.localhost\<distro>\…` UNC path. PIDs are checked with `wsl.exe -d <distro> -- kill -0 <pid>`, batched into a single bash invocation.
-- Windows-native sessions, read at `%USERPROFILE%\.claude\sessions`. PIDs are checked with one `tasklist.exe /NH /FO CSV` dump intersected in-process. (Per-PID `/FI "PID eq N"` filters AND together in tasklist — they don't OR — so per-PID filtering is impossible; one big dump is cheaper than N spawns.)
+- WSL sessions, read over a `\\wsl.localhost\<distro>\…` UNC path. PIDs are checked with `fs.access` on `\\wsl.localhost\<distro>\proc\<pid>` (ENOENT = dead), after a canary probe on `proc\1` so an unreachable WSL reads as a failed check, not as dead sessions.
+- Windows-native sessions, read at `%USERPROFILE%\.claude\sessions`. PIDs are checked in-process with `process.kill(pid, 0)` (EPERM = alive, ESRCH = dead).
+
+A failed check (unexpected errno, canary down) falls back to the last good answer for 10 s, then to an empty set, and the origin is reported in `failedOrigins` so `pruneDeadSessions` never deletes files on a failure.
+
+### Liveness cost
+
+The previous implementation spawned `tasklist.exe` and `wsl.exe` every tick: about 250 ms CPU and 2.4 s wall per tick, plus a `conhost.exe` churned per spawn. Measured on 2026-12-04 with 9 sessions: plugin node 13.1% -> 0.7% of one core, conhost 12.3% -> 0%, StreamDeck.exe 9.4% -> ~4%, child spawns in 20 s: 18 tasklist + 5 wsl.exe -> 0. A UNC `/proc` probe costs ~0.3 ms. Slowing the animation tick to 250 ms was tried and reverted: it saved ~1 % of one core (node 1.1% -> 0.3%, StreamDeck.exe within noise) for a visibly choppy spinner. Each frame is a full `setImage` (the app rasterizes the SVG; CSS/SMIL never runs), so cost scales with frame rate, but it is small.
 
 Each `SessionInfo` carries an `origin: "wsl" | "windows"` tag so the right liveness check is applied. A 10s `CACHE_FALLBACK_MS` absorbs transient empty/errored spawns without flickering keys to "finished".
 
@@ -136,7 +142,7 @@ The Windows hook is **not copied** — `scripts/install-hook.sh --target=windows
 │   ├── slot-action.ts                    # per-slot SingletonAction
 │   ├── setup-action.ts                   # maintenance key (wipe logs + refresh)
 │   ├── sessions.ts                       # reads ~/.claude/sessions/
-│   ├── live-pids.ts                      # batched kill -0 / tasklist liveness
+│   ├── live-pids.ts                      # spawn-free liveness (kill 0 / UNC /proc)
 │   ├── session-events.ts                 # pure state machine
 │   ├── state-tracker.ts                  # cross-tick bookkeeping
 │   ├── render-loop.ts                    # zip slots → setImage

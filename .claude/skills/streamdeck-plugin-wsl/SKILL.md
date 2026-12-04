@@ -151,6 +151,8 @@ Emit a JSON file from rollup with the build timestamp, fetch it from the propert
 fetch("../bin/build-info.json?t=" + Date.now(), { cache: "no-store" })
 ```
 
-## `tasklist.exe` quirk (only relevant if you spawn it from the plugin)
+## Checking PID liveness (prefer `process.kill`, not `tasklist.exe`)
 
-If your plugin needs to check whether arbitrary Windows PIDs are alive: **multiple `/FI "PID eq <n>"` filters are AND'd** by tasklist (no row matches multiple PIDs simultaneously). Don't try to batch — dump every process with `tasklist.exe /NH /FO CSV` once, parse the rows, intersect with your candidate PIDs in JS. One spawn, complete answer. (See `src/live-pids.ts` in `streamdeck-claude` for a working implementation.)
+From a Node plugin, `process.kill(pid, 0)` is the cheaper way to check a Windows PID: no spawn (EPERM = alive, ESRCH = dead). Spawning `tasklist.exe` every tick cost ~250 ms CPU and churned a `conhost.exe` each time. Use the tasklist dump only when you need process names.
+
+The quirk if you do spawn it: **multiple `/FI "PID eq <n>"` filters are AND'd** by tasklist (no row matches multiple PIDs simultaneously). Don't try to batch — dump every process with `tasklist.exe /NH /FO CSV` once, parse the rows, intersect with your candidate PIDs in JS. One spawn, complete answer. (See `src/live-pids.ts` in `streamdeck-claude` for the spawn-free implementation.)

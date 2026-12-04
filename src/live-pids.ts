@@ -1,125 +1,10 @@
+import { access } from "node:fs/promises";
 import { platform } from "node:os";
 import type { SessionInfo, SessionOrigin } from "./sessions.js";
-import { WSL_DISTRO } from "./env.js";
-import { spawnCapture, type CaptureResult } from "./spawn-capture.js";
+import { WSL_PROC_DIR_FROM_WIN } from "./env.js";
 
-/**
- * Returns the subset of sessions whose process is currently running.
- *
- * WSL sessions are checked via `wsl.exe -d <distro> -- kill -0`. Windows-native
- * sessions are checked via `tasklist.exe /FO CSV` — those PIDs live in a
- * different process namespace and aren't visible to WSL. Both checks run in
- * parallel.
- *
- * Spawn-level failures (ENOENT, timeout, …) are absorbed for CACHE_FALLBACK_MS
- * using the previous good answer per origin, so a single flaky `wsl.exe` start
- * doesn't flicker every slot to "finished". Cleanly-empty stdout is NOT a
- * fallback trigger — for `kill -0` (per-PID echo) empty means all candidates
- * are dead, and for `tasklist` empty essentially never happens in practice.
- */
-
-interface OriginCache {
-  /** PIDs from the last successful tick, already intersected with the candidate list. */
-  lastLive: Set<number>;
-  lastLiveAt: number;
-}
-const CACHE_FALLBACK_MS = 10_000;
-const cache: Record<SessionOrigin, OriginCache> = {
-  wsl: { lastLive: new Set(), lastLiveAt: 0 },
-  windows: { lastLive: new Set(), lastLiveAt: 0 },
-};
-
-/** Un agent bg compte comme vivant tant que son json a été rafraîchi récemment.
- *  Généreux exprès : un job bg silencieux mais vivant ne doit pas disparaître.
- *  Tunable. */
-const FRESH_MS = 90_000;
-/** Statuts bg considérés comme terminaux → le job est fini, on le retire.
- *  Best-effort (cf. spec §6) ; à confirmer en observant d'autres jobs. */
-const TERMINAL_BG_STATUS = new Set(["completed", "failed", "cancelled", "done"]);
-
-/** Liveness d'une session bg, sans toucher au PID (daemon --bg-spare partagé) :
- *  fraîcheur de updatedAt ET statut non-terminal. */
-function bgAlive(s: SessionInfo, now: number): boolean {
-  if (s.updatedAt == null) return false;
-  if (now - s.updatedAt >= FRESH_MS) return false;
-  return !TERMINAL_BG_STATUS.has((s.bgStatus ?? "").toLowerCase());
-}
-
-async function checkWslLive(pids: number[]): Promise<{ live: Set<number>; error?: string; fromCache: boolean }> {
-  if (pids.length === 0) return { live: new Set(), fromCache: false };
-  const script = pids.map((p) => `kill -0 ${p} 2>/dev/null && echo ${p}`).join("; ");
-  const cmd = platform() === "win32" ? "wsl.exe" : "bash";
-  const args = platform() === "win32" ? ["-d", WSL_DISTRO, "--", "bash", "-c", script] : ["-c", script];
-  return parseAndCache("wsl", await spawnCapture(cmd, args), pids, parsePidsFromLines);
-}
-
-async function checkWindowsLive(pids: number[]): Promise<{ live: Set<number>; error?: string; fromCache: boolean }> {
-  if (pids.length === 0) return { live: new Set(), fromCache: false };
-  if (platform() !== "win32") {
-    // Linux-side plugin can't enumerate Windows processes; assume alive (best-effort).
-    return { live: new Set(pids), fromCache: false, error: "windows-liveness skipped on linux host" };
-  }
-  // tasklist treats multiple `/FI "PID eq <n>"` filters as AND (no row matches
-  // multiple PIDs simultaneously), so we can't batch-filter. Cheaper to dump
-  // every process once and intersect ourselves than to spawn N processes.
-  const all = await spawnCapture("tasklist.exe", ["/NH", "/FO", "CSV"]);
-  return parseAndCache("windows", all, pids, parsePidsFromCsv);
-}
-
-function parsePidsFromLines(stdout: string): Set<number> {
-  const out = new Set<number>();
-  for (const line of stdout.split(/\r?\n/)) {
-    const n = Number.parseInt(line.trim(), 10);
-    if (Number.isInteger(n) && n > 0) out.add(n);
-  }
-  return out;
-}
-
-function parsePidsFromCsv(stdout: string): Set<number> {
-  // tasklist CSV row:  "claude.exe","109164","Console","1","443 040 Ko"
-  const out = new Set<number>();
-  for (const line of stdout.split(/\r?\n/)) {
-    const m = line.match(/^"[^"]*","(\d+)"/);
-    if (m) {
-      const n = Number.parseInt(m[1], 10);
-      if (Number.isInteger(n) && n > 0) out.add(n);
-    }
-  }
-  return out;
-}
-
-function intersect(parsed: Set<number>, candidates: Set<number>): Set<number> {
-  const out = new Set<number>();
-  for (const p of parsed) if (candidates.has(p)) out.add(p);
-  return out;
-}
-
-function parseAndCache(
-  origin: SessionOrigin,
-  result: CaptureResult,
-  candidates: number[],
-  parser: (stdout: string) => Set<number>,
-): { live: Set<number>; error?: string; fromCache: boolean } {
-  const slot = cache[origin];
-  const candSet = new Set(candidates);
-
-  // Spawn-level flake: ENOENT, timeout, or anything that prevented the child
-  // from running cleanly. Fall back to the last good answer if recent enough.
-  const flake = result.err ?? (result.timedOut ? "timeout" : undefined);
-  if (flake) {
-    if (Date.now() - slot.lastLiveAt < CACHE_FALLBACK_MS) {
-      return { live: intersect(slot.lastLive, candSet), fromCache: true, error: `${origin}: spawn ${flake}` };
-    }
-    return { live: new Set(), fromCache: false, error: `${origin}: spawn ${flake}` };
-  }
-
-  // Cache only the candidate intersection so the Windows path doesn't store
-  // every system PID and the WSL path stays bounded by session count.
-  const live = intersect(parser(result.stdout), candSet);
-  slot.lastLive = live;
-  slot.lastLiveAt = Date.now();
-  return { live, fromCache: false };
-}
+export type ProbeResult = "alive" | "dead" | "error";
+export type Probe = (pid: number) => Promise<ProbeResult>;
 
 export interface LivenessResult {
   /** Set of sessionIds whose process is currently alive. */
@@ -128,36 +13,150 @@ export interface LivenessResult {
   fromCache: boolean;
   /** Diagnostic when something went wrong. */
   error?: string;
+  /** Origins whose check failed: their "not live" answer is unreliable and must not drive deletions. */
+  failedOrigins: Set<SessionOrigin>;
 }
 
-export async function filterLiveSessions(sessions: SessionInfo[]): Promise<LivenessResult> {
-  const now = Date.now();
-  // Les bg ne passent pas par le check PID : leur PID est un daemon partagé.
-  // Seules les interactives alimentent les checks wsl/windows.
-  const byOrigin: Record<SessionOrigin, number[]> = { wsl: [], windows: [] };
-  for (const s of sessions) {
-    if (s.kind !== "bg") byOrigin[s.origin].push(s.pid);
+export interface LivenessOptions {
+  /** Probe for sessions of the `wsl` origin. */
+  wslProbe: Probe;
+  /** Probe for sessions of the `windows` origin. */
+  windowsProbe: Probe;
+  /** Must resolve true when the WSL side is reachable; a false answer fails the whole WSL check. */
+  wslCanary?: () => Promise<boolean>;
+  /** When false, windows-origin sessions cannot be checked and are assumed alive. */
+  canCheckWindows: boolean;
+  now?: () => number;
+}
+
+const CACHE_FALLBACK_MS = 10_000;
+
+/** A bg agent counts as alive while its json was refreshed recently (generous on purpose). */
+const FRESH_MS = 90_000;
+const TERMINAL_BG_STATUS = new Set(["completed", "failed", "cancelled", "done"]);
+
+/** bg liveness never touches the PID (shared --bg-spare daemon): freshness plus non-terminal status. */
+function bgAlive(s: SessionInfo, now: number): boolean {
+  if (s.updatedAt == null) return false;
+  if (now - s.updatedAt >= FRESH_MS) return false;
+  return !TERMINAL_BG_STATUS.has((s.bgStatus ?? "").toLowerCase());
+}
+
+/** In-process signal-0 probe: EPERM means the process exists, ESRCH that it doesn't. */
+export const killProbe: Probe = async (pid) => {
+  try {
+    process.kill(pid, 0);
+    return "alive";
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EPERM") return "alive";
+    if (code === "ESRCH") return "dead";
+    return "error";
   }
+};
 
-  const [wslRes, winRes] = await Promise.all([
-    checkWslLive(byOrigin.wsl),
-    checkWindowsLive(byOrigin.windows),
-  ]);
-
-  const live = new Set<string>();
-  for (const s of sessions) {
-    if (s.kind === "bg") {
-      if (bgAlive(s, now)) live.add(s.sessionId);
-      continue;
+/** Stat a `/proc/<pid>` entry; only ENOENT counts as dead, so call it after a passing canary. */
+function procProbe(dir: string): Probe {
+  return async (pid) => {
+    try {
+      await access(`${dir}\\${pid}`);
+      return "alive";
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === "ENOENT" ? "dead" : "error";
     }
-    const livePids = s.origin === "wsl" ? wslRes.live : winRes.live;
-    if (livePids.has(s.pid)) live.add(s.sessionId);
-  }
-
-  const errors = [wslRes.error, winRes.error].filter(Boolean) as string[];
-  return {
-    live,
-    fromCache: wslRes.fromCache || winRes.fromCache,
-    error: errors.length ? errors.join("; ") : undefined,
   };
 }
+
+const wslProcCanary = async (): Promise<boolean> => (await procProbe(WSL_PROC_DIR_FROM_WIN)(1)) === "alive";
+
+interface OriginAnswer {
+  live: Set<number>;
+  failed: boolean;
+  fromCache: boolean;
+  error?: string;
+}
+
+/**
+ * Builds a liveness checker with its own per-origin cache of the last good
+ * answer. A failed origin falls back to that answer for CACHE_FALLBACK_MS,
+ * then to an empty set; either way it is reported in `failedOrigins`.
+ */
+export function createLivenessChecker(opts: LivenessOptions) {
+  const now = opts.now ?? Date.now;
+  const cache: Record<SessionOrigin, { lastLive: Set<number>; at: number }> = {
+    wsl: { lastLive: new Set(), at: 0 },
+    windows: { lastLive: new Set(), at: 0 },
+  };
+
+  function failure(origin: SessionOrigin, candidates: number[], why: string): OriginAnswer {
+    const slot = cache[origin];
+    const error = `${origin}: ${why}`;
+    if (now() - slot.at < CACHE_FALLBACK_MS) {
+      const cands = new Set(candidates);
+      return { live: new Set([...slot.lastLive].filter((p) => cands.has(p))), failed: true, fromCache: true, error };
+    }
+    return { live: new Set(), failed: true, fromCache: false, error };
+  }
+
+  async function checkOrigin(origin: SessionOrigin, pids: number[], probe: Probe): Promise<OriginAnswer> {
+    if (pids.length === 0) return { live: new Set(), failed: false, fromCache: false };
+    if (origin === "wsl" && opts.wslCanary && !(await opts.wslCanary())) {
+      return failure(origin, pids, "WSL unreachable");
+    }
+    const results = await Promise.all(pids.map(async (pid) => [pid, await probe(pid)] as const));
+    if (results.some(([, r]) => r === "error")) return failure(origin, pids, "probe error");
+    const live = new Set(results.filter(([, r]) => r === "alive").map(([pid]) => pid));
+    cache[origin] = { lastLive: live, at: now() };
+    return { live, failed: false, fromCache: false };
+  }
+
+  return async function filter(sessions: SessionInfo[]): Promise<LivenessResult> {
+    const t = now();
+    // bg sessions skip the PID check: only interactive ones feed the probes.
+    const byOrigin: Record<SessionOrigin, number[]> = { wsl: [], windows: [] };
+    for (const s of sessions) if (s.kind !== "bg") byOrigin[s.origin].push(s.pid);
+
+    const winPids = byOrigin.windows;
+    const [wslRes, winRes] = await Promise.all([
+      checkOrigin("wsl", byOrigin.wsl, opts.wslProbe),
+      opts.canCheckWindows
+        ? checkOrigin("windows", winPids, opts.windowsProbe)
+        : Promise.resolve<OriginAnswer>({
+            live: new Set(winPids),
+            failed: false,
+            fromCache: false,
+            error: winPids.length ? "windows-liveness skipped on linux host" : undefined,
+          }),
+    ]);
+
+    const live = new Set<string>();
+    for (const s of sessions) {
+      if (s.kind === "bg") {
+        if (bgAlive(s, t)) live.add(s.sessionId);
+        continue;
+      }
+      if ((s.origin === "wsl" ? wslRes : winRes).live.has(s.pid)) live.add(s.sessionId);
+    }
+
+    const failedOrigins = new Set<SessionOrigin>();
+    if (wslRes.failed) failedOrigins.add("wsl");
+    if (winRes.failed) failedOrigins.add("windows");
+    const errors = [wslRes.error, winRes.error].filter(Boolean) as string[];
+    return {
+      live,
+      fromCache: wslRes.fromCache || winRes.fromCache,
+      error: errors.length ? errors.join("; ") : undefined,
+      failedOrigins,
+    };
+  };
+}
+
+const onWindows = platform() === "win32";
+
+/** Windows host: UNC /proc for WSL sessions. Elsewhere every checkable session is native to the host. */
+export const filterLiveSessions = createLivenessChecker({
+  wslProbe: onWindows ? procProbe(WSL_PROC_DIR_FROM_WIN) : killProbe,
+  wslCanary: onWindows ? wslProcCanary : undefined,
+  windowsProbe: killProbe,
+  canCheckWindows: onWindows,
+});

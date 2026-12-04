@@ -248,24 +248,26 @@ export async function readAllSessions(): Promise<SessionInfo[]> {
  *  json but whose first liveness probe flaked (or one shown briefly as finished). */
 const PRUNE_GRACE_MS = 60_000;
 
-/** Deletes the on-disk <pid>.json (and its now-orphan <sid>.events.ndjson) for
- *  every interactive session whose process is no longer live and whose file is
- *  older than PRUNE_GRACE_MS, bounding `~/.claude/sessions/` to live + just-died
- *  sessions instead of letting dead files pile up unread-but-re-stat'd forever.
- *  bg sessions are skipped: their PID is a shared daemon, so the file↔process
- *  mapping the rest of this assumes doesn't hold. Best-effort — every unlink
- *  error is swallowed and simply retried next tick. Returns the count removed. */
+/** Deletes `<pid>.json` and its orphan `<sid>.events.ndjson` for interactive
+ *  sessions that are not live and whose file is older than PRUNE_GRACE_MS.
+ *  bg sessions are skipped (shared daemon PID). Origins in `skipOrigins` are
+ *  skipped too: their liveness check failed, so "not live" proves nothing.
+ *  Best-effort: unlink errors are swallowed and retried next tick.
+ *  @param sources origin → session directory map; defaults to SESSION_SOURCES.
+ *  @returns the number of session files removed. */
 export async function pruneDeadSessions(
   sessions: SessionInfo[],
   liveIds: Set<string>,
   now: number,
+  skipOrigins: ReadonlySet<SessionOrigin> = new Set(),
+  sources: readonly SessionSourceDir[] = SESSION_SOURCES,
 ): Promise<number> {
   let pruned = 0;
   await Promise.all(
     sessions
-      .filter((s) => s.kind !== "bg" && !liveIds.has(s.sessionId))
+      .filter((s) => s.kind !== "bg" && !skipOrigins.has(s.origin) && !liveIds.has(s.sessionId))
       .map(async (s) => {
-        const src = SESSION_SOURCES.find((d) => d.origin === s.origin);
+        const src = sources.find((d) => d.origin === s.origin);
         if (!src) return;
         const jsonPath = join(src.path, `${s.pid}.json`);
         try {

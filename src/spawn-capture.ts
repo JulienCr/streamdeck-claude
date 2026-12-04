@@ -20,8 +20,8 @@ export interface CaptureOptions {
 /**
  * Spawn a child, capture stdout+stderr, optionally with a stdin payload and a
  * kill-after timeout. Resolves on close OR spawn-error OR timeout — never
- * rejects. Used everywhere the plugin shells out (wsl.exe, tasklist, sqlite3,
- * osascript, powershell, clipboard tools).
+ * rejects. Used everywhere the plugin shells out (wsl.exe and taskkill.exe in
+ * kill-flow, sqlite3, osascript, open, powershell, clipboard tools).
  */
 export function spawnCapture(
   cmd: string,
@@ -30,7 +30,7 @@ export function spawnCapture(
 ): Promise<CaptureResult> {
   return new Promise((resolve) => {
     const stdinMode = opts.stdin !== undefined ? "pipe" : "ignore";
-    const child = spawn(cmd, [...args], { stdio: [stdinMode, "pipe", "pipe"] });
+    const child = spawn(cmd, [...args], { stdio: [stdinMode, "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
     let timedOut = false;

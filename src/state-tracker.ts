@@ -84,7 +84,7 @@ export function createStateTracker() {
     // unchecked they pile up (months of <pid>.json) and every one gets re-stat'd
     // each tick over the slow UNC. Snapshots for the finished-TTL carry-over are
     // already held in recentlyFinished, so removing the file here is safe.
-    const pruned = await pruneDeadSessions(sessions, live, Date.now());
+    const pruned = await pruneDeadSessions(sessions, live, Date.now(), livenessResult.failedOrigins);
     if (pruned > 0) streamDeck.logger.info(`pruned ${pruned} dead session file(s)`);
 
     cachedEntries = [...liveEntries, ...recentlyFinished.values()].sort(
