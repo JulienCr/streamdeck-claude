@@ -13,7 +13,7 @@ export interface ProcRow {
 
 export interface ProcessDetails {
   memoryBytes: number | null;
-  processCount: number;
+  processCount: number | null;
 }
 
 const CACHE_MS = 5_000;
@@ -30,7 +30,7 @@ export function sumDescendants(rows: readonly ProcRow[], rootPid: number): Proce
     else children.set(r.ppid, [r]);
   }
   const root = byPid.get(rootPid);
-  if (!root) return { memoryBytes: null, processCount: 0 };
+  if (!root) return { memoryBytes: null, processCount: null };
   const seen = new Set<number>([rootPid]);
   const stack = [root];
   let bytes = 0;
@@ -106,6 +106,11 @@ function listRows(origin: SessionOrigin): Promise<ProcRow[]> {
   return host === "darwin" ? listPsRows() : readProcRows("/proc");
 }
 
+/** Drops cache entries for sessions not in `keep`. */
+export function pruneProcessCache(keep: ReadonlySet<string>): void {
+  for (const k of cache.keys()) if (!keep.has(k)) cache.delete(k);
+}
+
 /** Resident memory of a session's process tree, cached 5 s per session. Never throws. */
 export async function getProcessDetails(sessionId: string, pid: number, origin: SessionOrigin): Promise<ProcessDetails> {
   const hit = cache.get(sessionId);
@@ -114,7 +119,7 @@ export async function getProcessDetails(sessionId: string, pid: number, origin: 
   try {
     value = sumDescendants(await listRows(origin), pid);
   } catch {
-    value = { memoryBytes: null, processCount: 0 };
+    value = { memoryBytes: null, processCount: null };
   }
   cache.set(sessionId, { at: Date.now(), value });
   return value;

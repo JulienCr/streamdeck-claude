@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { clearResolverCache, encodeProjectDir, readRecap, resolveTranscriptPath } from "./transcript-recap.js";
+import { cacheSizes, clearResolverCache, pruneRecapCaches, encodeProjectDir, readRecap, resolveTranscriptPath } from "./transcript-recap.js";
 
 const dir = await mkdtemp(join(tmpdir(), "recap-test-"));
 const line = (o: unknown) => JSON.stringify(o);
@@ -92,4 +92,37 @@ test("resolveTranscriptPath: stamped path, encoded guess, scan, negative cache",
   await writeFile(join(projects, "-work-app", "s3.jsonl"), "");
   assert.equal(await resolveTranscriptPath({ sessionId: "s3", cwd: "/work/app" }, home, 2000), undefined);
   assert.equal(await resolveTranscriptPath({ sessionId: "s3", cwd: "/work/app" }, home, 62_000), join(projects, "-work-app", "s3.jsonl"));
+});
+
+test("incremental scan: appended bytes are merged over cached fields; shrink rescans fully", async () => {
+  const p = join(dir, "inc.jsonl");
+  const asst = (model: string) => line({ type: "assistant", gitBranch: "main", message: { model, usage: { input_tokens: 5 } } });
+  await writeFile(p, line({ type: "ai-title", aiTitle: "Old" }) + "\n" + asst("m1") + "\n");
+  assert.deepEqual(await readRecap(p), { title: "Old", model: "m1", branch: "main", contextTokens: 5 });
+  const base = line({ type: "ai-title", aiTitle: "Old" }) + "\n" + asst("m1") + "\n";
+  const recap = line({ type: "system", subtype: "away_summary", content: "R", timestamp: "2026-12-04T11:00:00.000Z" });
+  await writeFile(p, base + recap + "\n" + asst("m2") + "\n");
+  const r = await readRecap(p);
+  assert.equal(r.title, "Old");
+  assert.equal(r.recap, "R");
+  assert.equal(r.model, "m2");
+  await writeFile(p, line({ type: "ai-title", aiTitle: "New" }) + "\n");
+  assert.deepEqual(await readRecap(p), { title: "New" });
+});
+
+test("incremental scan handles a partial line at the old end", async () => {
+  const p = join(dir, "partial.jsonl");
+  const full = line({ type: "system", subtype: "away_summary", content: "Whole", timestamp: "2026-12-04T11:00:00.000Z" });
+  await writeFile(p, line({ type: "ai-title", aiTitle: "T" }) + "\n" + full.slice(0, 20));
+  await readRecap(p);
+  await writeFile(p, line({ type: "ai-title", aiTitle: "T" }) + "\n" + full + "\n");
+  assert.equal((await readRecap(p)).recap, "Whole");
+});
+
+test("pruneRecapCaches drops entries outside the live sets", async () => {
+  const p = join(dir, "prune.jsonl");
+  await writeFile(p, line({ type: "ai-title", aiTitle: "T" }) + "\n");
+  await readRecap(p);
+  pruneRecapCaches(new Set(), new Set());
+  assert.equal(cacheSizes().recaps, 0);
 });

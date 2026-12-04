@@ -32,7 +32,13 @@ export async function readRecap(path: string, limits: Partial<ScanLimits> = {}):
     const { size } = await stat(path);
     const cached = cache.get(path);
     if (cached && cached.size === size) return cached.result;
-    const result = await scanBackwards(path, size, { chunkBytes: CHUNK_BYTES, budgetBytes: BUDGET_BYTES, ...limits });
+    const lim = { chunkBytes: CHUNK_BYTES, budgetBytes: BUDGET_BYTES, ...limits };
+    let result: Recap | undefined;
+    if (cached && size > cached.size) {
+      const from = await lineStartBefore(path, cached.size);
+      if (from !== undefined) result = { ...cached.result, ...(await scanBackwards(path, from, size, lim)) };
+    }
+    result ??= await scanBackwards(path, 0, size, lim);
     cache.set(path, { size, result });
     return result;
   } catch {
@@ -40,15 +46,31 @@ export async function readRecap(path: string, limits: Partial<ScanLimits> = {}):
   }
 }
 
-async function scanBackwards(path: string, size: number, limits: ScanLimits): Promise<Recap> {
+/** Offset of the first byte of the line containing `offset - 1`; undefined when no newline is found nearby. */
+async function lineStartBefore(path: string, offset: number): Promise<number | undefined> {
+  const start = Math.max(0, offset - 64 * 1024);
+  const fh = await open(path, "r");
+  try {
+    const bytes = new Uint8Array(offset - start);
+    await fh.read(bytes, 0, bytes.length, start);
+    const nl = Buffer.from(bytes).lastIndexOf(0x0a);
+    if (nl !== -1) return start + nl + 1;
+    return start === 0 ? 0 : undefined;
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Scans bytes [lo, hi) newest line first; `lo` must be a line start. */
+async function scanBackwards(path: string, lo: number, hi: number, limits: ScanLimits): Promise<Recap> {
   const out: Recap = {};
   const fh = await open(path, "r");
   try {
-    let pos = size;
+    let pos = hi;
     let scanned = 0;
     let carry = new Uint8Array(0);
-    while (pos > 0 && scanned < limits.budgetBytes && !isComplete(out)) {
-      const n = Math.min(limits.chunkBytes, pos);
+    while (pos > lo && scanned < limits.budgetBytes && !isComplete(out)) {
+      const n = Math.min(limits.chunkBytes, pos - lo);
       pos -= n;
       scanned += n;
       const chunk = new Uint8Array(n);
@@ -56,13 +78,13 @@ async function scanBackwards(path: string, size: number, limits: ScanLimits): Pr
       const buf = Buffer.concat([chunk, carry]) as Buffer;
       // Bytes before the first newline may be the tail of a line that started
       // in the previous (earlier) chunk: hold them back until it is read.
-      const firstNl = pos > 0 ? buf.indexOf(0x0a) : -1;
-      if (pos > 0 && firstNl === -1) {
+      const firstNl = pos > lo ? buf.indexOf(0x0a) : -1;
+      if (pos > lo && firstNl === -1) {
         carry = new Uint8Array(buf);
         continue;
       }
-      carry = pos > 0 ? new Uint8Array(buf.subarray(0, firstNl)) : new Uint8Array(0);
-      const lines = buf.subarray(pos > 0 ? firstNl + 1 : 0).toString("utf8").split("\n");
+      carry = pos > lo ? new Uint8Array(buf.subarray(0, firstNl)) : new Uint8Array(0);
+      const lines = buf.subarray(pos > lo ? firstNl + 1 : 0).toString("utf8").split("\n");
       for (let i = lines.length - 1; i >= 0; i--) absorbLine(lines[i], out);
     }
   } finally {
@@ -158,8 +180,20 @@ export async function resolveTranscriptPath(
   return undefined;
 }
 
+/** Drops cache entries for sessions/paths not in the given sets. */
+export function pruneRecapCaches(keepPaths: ReadonlySet<string>, keepSessionIds: ReadonlySet<string>): void {
+  for (const k of cache.keys()) if (!keepPaths.has(k)) cache.delete(k);
+  for (const k of found.keys()) if (!keepSessionIds.has(k)) found.delete(k);
+  for (const k of missing.keys()) if (!keepSessionIds.has(k)) missing.delete(k);
+}
+
 /** Test hook: forget resolved and negative cache entries. */
 export function clearResolverCache(): void {
   found.clear();
   missing.clear();
+}
+
+/** Test hook: current cache sizes. */
+export function cacheSizes(): { recaps: number; found: number; missing: number } {
+  return { recaps: cache.size, found: found.size, missing: missing.size };
 }

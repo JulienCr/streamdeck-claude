@@ -31,6 +31,7 @@ fn s(
         model: Some(meta.model.into()),
         branch: Some(meta.branch.into()),
         context_tokens: meta.context_k.map(|k| k * 1000),
+        killable: title != "Session sans touche",
     }
 }
 

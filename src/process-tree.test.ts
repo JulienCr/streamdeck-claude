@@ -14,7 +14,7 @@ test("sums the root and all nested descendants, ignoring unrelated processes", (
   ];
   assert.deepEqual(sumDescendants(rows, 10), { memoryBytes: 11, processCount: 2 });
   assert.deepEqual(sumDescendants(rows, 1), { memoryBytes: 1111, processCount: 4 });
-  assert.deepEqual(sumDescendants(rows, 99), { memoryBytes: null, processCount: 0 });
+  assert.deepEqual(sumDescendants(rows, 99), { memoryBytes: null, processCount: null });
 });
 
 test("survives a ppid cycle", () => {

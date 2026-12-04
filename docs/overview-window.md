@@ -19,7 +19,7 @@ re-implements `reduceEvents`.
 
 ### HTTP endpoint
 
-Bound to `127.0.0.1:53977`, plugin lifetime.
+Bound to `127.0.0.1:53977`, plugin lifetime. Requests whose `Host` is not `127.0.0.1:53977`/`localhost:53977`, or that carry an `Origin` header, get 403.
 
 - `GET /sessions` — every live session (not only those with a key):
 
@@ -41,7 +41,8 @@ Bound to `127.0.0.1:53977`, plugin lifetime.
       "lastActivityAt": 1796340700000, // ts of the last NDJSON event, else startedAt
       "model": "claude-opus-4-7",   // last main-thread assistant entry, null when unknown
       "branch": "feat/overview-window", // gitBranch of that entry, null when unknown
-      "contextTokens": 183000       // input + cache_read + cache_creation, null when unknown
+      "contextTokens": 183000,      // input + cache_read + cache_creation, null when unknown
+      "killable": true              // false for bg (shared daemon) sessions
     }]
   }
   ```
@@ -50,11 +51,11 @@ Bound to `127.0.0.1:53977`, plugin lifetime.
   (`terminal-focus.ts`). 404 on unknown id.
 - `GET /sessions/<sessionId>/details` — on-demand only (the app calls it on hover), never from the
   tick: `{ "memoryBytes": 812345678, "processCount": 14 }`. Resident memory of the claude process
-  plus all its descendants; `memoryBytes` is `null` on failure. Cached 5 s per session. WSL origin
+  plus all its descendants; `memoryBytes` and `processCount` are `null` on failure or when the root pid is not found. Cached 5 s per session. WSL origin
   walks `/proc` (UNC on a win32 host); Windows origin runs one PowerShell `Get-CimInstance
   Win32_Process`; macOS uses `ps -A -o pid=,ppid=,rss=`. 404 on unknown id.
 - `POST /kill/<sessionId>` — same path as the slot kill (`killSession`, then a tick refresh).
-  `{ "ok": true }` or `{ "ok": false, "error": "…" }`; 404 on unknown id.
+  `{ "ok": true }` or `{ "ok": false, "error": "…" }`; 404 on unknown or finished id; 409 `{ "ok": false, "error": "not-killable" }` for bg sessions.
 
 The context window size is not sent: the app owns it (1 M default, user setting).
 

@@ -319,23 +319,26 @@ fn details_strip(ui: &mut Ui, rect: Rect, top: f32, alpha: f32, s: &Session, gri
     let kill = env.hub.kill_state(&s.session_id);
     let armed = matches!(kill, Some(Kill::Armed(_)));
     let (label, glyph) = if armed { ("Confirmer ?", ph::WARNING) } else { ("Tuer", ph::X_CIRCLE) };
-    let btn_w = if armed { 112.0 } else { 68.0 };
+    let btn_w = if !s.killable { 0.0 } else if armed { 112.0 } else { 68.0 };
     let btn = Rect::from_min_size(pos2(x1 - btn_w, row1), vec2(btn_w, 24.0));
-    icon_row(&p, pos2(x0, row1 + 4.0), ph::MEMORY, &text, fade(pal.muted), btn.left() - x0 - 10.0);
+    let text_w = if s.killable { btn.left() - x0 - 10.0 } else { x1 - x0 };
+    icon_row(&p, pos2(x0, row1 + 4.0), ph::MEMORY, &text, fade(pal.muted), text_w);
 
-    let resp = (alpha > 0.6).then(|| ui.interact(btn, id.with("kill"), Sense::click()));
+    let resp = (s.killable && alpha > 0.6).then(|| ui.interact(btn, id.with("kill"), Sense::click()));
     let hovered = resp.as_ref().is_some_and(|r| r.hovered());
     let (fill, fg) = match (armed, hovered) {
         (true, _) => (theme::RED, Color32::WHITE),
         (false, true) => (theme::tint(theme::RED, pal.card, 0.16), pal.accent_text(theme::RED)),
         (false, false) => (pal.chip_neutral, pal.muted),
     };
+    if s.killable {
     p.rect_filled(btn, 6, fade(fill));
     let mut job = LayoutJob::default();
     job.append(glyph, 0.0, TextFormat::simple(icon(14.0), fade(fg)));
     job.append(label, 5.0, TextFormat::simple(bold(12.0), fade(fg)));
     let galley = p.layout_job(job);
     p.galley(btn.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    }
     if let Some(r) = resp {
         if r.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

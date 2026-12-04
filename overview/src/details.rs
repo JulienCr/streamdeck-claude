@@ -175,7 +175,8 @@ pub fn pretty_model(raw: &str) -> String {
         }
     }
     let Some(f) = family else { return raw.to_string() };
-    let mut name: String = f.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default() + &f[1..];
+    let mut c = f.chars();
+    let mut name: String = c.next().map(|h| h.to_uppercase().chain(c).collect()).unwrap_or_default();
     if !versions.is_empty() {
         name = format!("{name} {}", versions.join("."));
     }
@@ -234,6 +235,8 @@ mod tests {
         assert_eq!(pretty_model("claude-3-5-haiku-20241022"), "Haiku 3.5");
         assert_eq!(pretty_model("claude-opus-4-7[1m]"), "Opus 4.7");
         assert_eq!(pretty_model("weird"), "Weird");
+        assert_eq!(pretty_model("claude-élan-2"), "Élan 2");
+        assert_eq!(pretty_model("claude-ôpus"), "Ôpus");
     }
 
     #[test]

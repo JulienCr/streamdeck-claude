@@ -18,7 +18,9 @@ case "$(uname -s)" in
       echo "error: build:overview supports WSL (Windows host) and macOS only" >&2
       exit 1
     fi
-    WIN_USER="${WIN_USER:-julie}"
+    if [ -z "${WIN_USER:-}" ]; then
+      WIN_USER="$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r')"
+    fi
     WIN_HOME="/mnt/c/Users/${WIN_USER}"
     if [ ! -d "$WIN_HOME" ]; then
       echo "error: Windows user dir not found at $WIN_HOME (set WIN_USER=<name>)" >&2

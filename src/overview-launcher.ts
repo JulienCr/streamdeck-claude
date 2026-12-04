@@ -80,7 +80,7 @@ export async function launchOrRaiseOverview(): Promise<LaunchResult> {
   }
 
   if (!IS_WIN) {
-    if (childPid !== undefined && !isAlive(childPid)) childPid = undefined;
+    if (childPid !== undefined && (!isAlive(childPid) || !(await isOverviewProcess(childPid)))) childPid = undefined;
     if (childPid !== undefined) {
       await raiseDarwin(childPid);
       return { ok: true };
@@ -130,6 +130,12 @@ Start-Sleep -Milliseconds 60
 if ($attached) { [W]::AttachThreadInput($fg, $cur, $false) | Out-Null }
 Write-Output ("OK found=1 attach={0} sfw={1}" -f $attached, $sfw)
 `;
+}
+
+/** Guards against PID reuse: the recorded pid must still be our app. */
+async function isOverviewProcess(pid: number): Promise<boolean> {
+  const r = await spawnCapture("ps", ["-p", String(pid), "-o", "comm="], { timeoutMs: 2000 });
+  return r.code === 0 && r.stdout.trim().endsWith(PROCESS_NAME);
 }
 
 async function findAndRaiseDarwin(): Promise<boolean> {

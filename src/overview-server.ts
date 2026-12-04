@@ -2,8 +2,8 @@ import { createServer, type Server } from "node:http";
 import streamDeck from "@elgato/streamdeck";
 import { STATES, STATE_OVERVIEW, type StateGroup } from "./icons/states.js";
 import { claudeHomeFor, toReadablePath } from "./env.js";
-import { readRecap, resolveTranscriptPath, type Recap } from "./transcript-recap.js";
-import { getProcessDetails } from "./process-tree.js";
+import { pruneRecapCaches, readRecap, resolveTranscriptPath, type Recap } from "./transcript-recap.js";
+import { getProcessDetails, pruneProcessCache } from "./process-tree.js";
 import type { SessionOrigin } from "./sessions.js";
 import { focusTerminalForSession } from "./terminal-focus.js";
 import type { DisplayEntry } from "./state-tracker.js";
@@ -27,6 +27,7 @@ export interface OverviewSession {
   model: string | null;
   branch: string | null;
   contextTokens: number | null;
+  killable: boolean;
 }
 
 export interface OverviewDeps {
@@ -65,6 +66,7 @@ export function buildSessionsPayload(
       model: r.model ?? null,
       branch: r.branch ?? null,
       contextTokens: r.contextTokens ?? null,
+      killable: session.kind !== "bg",
       stale: r.recapAt !== undefined && session.lastPromptAt !== undefined && r.recapAt < session.lastPromptAt,
     });
   });
@@ -73,14 +75,40 @@ export function buildSessionsPayload(
 
 async function collectRecaps(entries: readonly DisplayEntry[]): Promise<Map<string, Recap>> {
   const out = new Map<string, Recap>();
+  const paths = new Set<string>();
   await Promise.all(
     entries.map(async ({ session }) => {
       const path = await resolveTranscriptPath(session, claudeHomeFor(session.origin));
       if (!path) return;
-      out.set(session.sessionId, await readRecap(toReadablePath(path, session.origin)));
+      const readable = toReadablePath(path, session.origin);
+      paths.add(readable);
+      out.set(session.sessionId, await readRecap(readable));
     }),
   );
+  const ids = new Set(entries.map((e) => e.session.sessionId));
+  pruneRecapCaches(paths, ids);
+  pruneProcessCache(ids);
   return out;
+}
+
+let inflight: Promise<{ sessions: OverviewSession[] }> | undefined;
+
+function buildLivePayload(deps: OverviewDeps): Promise<{ sessions: OverviewSession[] }> {
+  inflight ??= (async () => {
+    const entries = deps.getEntries();
+    const recaps = await collectRecaps(entries.filter((e) => e.state !== "finished"));
+    return buildSessionsPayload(entries, deps.getSlotCount(), recaps);
+  })().finally(() => {
+    inflight = undefined;
+  });
+  return inflight;
+}
+
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${OVERVIEW_PORT}`, `localhost:${OVERVIEW_PORT}`]);
+
+/** Loopback hardening: rejects DNS-rebinding (foreign Host) and browser requests (Origin set). */
+export function checkRequestAllowed(headers: { host?: string; origin?: string }): boolean {
+  return headers.origin === undefined && headers.host !== undefined && ALLOWED_HOSTS.has(headers.host);
 }
 
 /** Starts the loopback HTTP API consumed by the Overview window. Never throws:
@@ -91,6 +119,7 @@ export function startOverviewServer(deps: OverviewDeps): Server {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    if (!checkRequestAllowed(req.headers)) return send(403, { error: "forbidden" });
     handle(req.method ?? "", req.url ?? "", deps, send).catch((err) => {
       streamDeck.logger.error("overview request failed", err);
       send(500, { error: "internal" });
@@ -103,7 +132,11 @@ export function startOverviewServer(deps: OverviewDeps): Server {
   return server;
 }
 
-async function handle(
+function findLiveEntry(deps: OverviewDeps, sessionId: string): DisplayEntry | undefined {
+  return deps.getEntries().find((e) => e.session.sessionId === sessionId && e.state !== "finished");
+}
+
+export async function handle(
   method: string,
   url: string,
   deps: OverviewDeps,
@@ -111,15 +144,13 @@ async function handle(
 ): Promise<void> {
   const path = url.split("?")[0];
   if (method === "GET" && path === "/sessions") {
-    const entries = deps.getEntries();
-    const recaps = await collectRecaps(entries.filter((e) => e.state !== "finished"));
-    send(200, buildSessionsPayload(entries, deps.getSlotCount(), recaps));
+    send(200, await buildLivePayload(deps));
     return;
   }
   const focusMatch = /^\/focus\/([^/]+)$/.exec(path);
   if (method === "POST" && focusMatch) {
     const sessionId = decodeURIComponent(focusMatch[1]);
-    const entry = deps.getEntries().find((e) => e.session.sessionId === sessionId);
+    const entry = findLiveEntry(deps, sessionId);
     if (!entry) return send(404, { error: "unknown session" });
     const { cwd, terminal, origin } = entry.session;
     send(200, await focusTerminalForSession({ cwd, terminal, origin }));
@@ -128,7 +159,7 @@ async function handle(
   const detailsMatch = /^\/sessions\/([^/]+)\/details$/.exec(path);
   if (method === "GET" && detailsMatch) {
     const sessionId = decodeURIComponent(detailsMatch[1]);
-    const entry = deps.getEntries().find((e) => e.session.sessionId === sessionId);
+    const entry = findLiveEntry(deps, sessionId);
     if (!entry) return send(404, { error: "unknown session" });
     send(200, await getProcessDetails(sessionId, entry.session.pid, entry.session.origin));
     return;
@@ -136,8 +167,9 @@ async function handle(
   const killMatch = /^\/kill\/([^/]+)$/.exec(path);
   if (method === "POST" && killMatch) {
     const sessionId = decodeURIComponent(killMatch[1]);
-    const entry = deps.getEntries().find((e) => e.session.sessionId === sessionId);
+    const entry = findLiveEntry(deps, sessionId);
     if (!entry) return send(404, { error: "unknown session" });
+    if (entry.session.kind === "bg") return send(409, { ok: false, error: "not-killable" });
     try {
       await deps.killSession(entry.session.pid, sessionId, entry.session.origin);
       send(200, { ok: true });

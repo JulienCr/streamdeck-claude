@@ -27,6 +27,13 @@ pub struct Session {
     pub branch: Option<String>,
     #[serde(default)]
     pub context_tokens: Option<u64>,
+    /// False for background-daemon sessions; absent from older plugins.
+    #[serde(default = "default_true")]
+    pub killable: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Answer of `GET /sessions/<id>/details`.
@@ -113,6 +120,7 @@ mod tests {
             model: None,
             branch: None,
             context_tokens: None,
+            killable: true,
         };
         let all = [
             mk("old", "idle", Some(1), Some(10)),
