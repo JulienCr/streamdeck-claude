@@ -15,7 +15,7 @@ A failed check (unexpected errno, canary down) falls back to the last good answe
 
 ### Liveness cost
 
-The previous implementation spawned `tasklist.exe` and `wsl.exe` every tick: about 250 ms CPU and 2.4 s wall per tick, plus a `conhost.exe` churned per spawn. Measured on 2026-12-04 with 9 sessions: plugin node 13.1% -> 0.7% of one core, conhost 12.3% -> 0%, StreamDeck.exe 9.4% -> ~4%, child spawns in 20 s: 18 tasklist + 5 wsl.exe -> 0. A UNC `/proc` probe costs ~0.3 ms. The animation tick also went from 120 ms to 250 ms (6-frame cycle).
+The previous implementation spawned `tasklist.exe` and `wsl.exe` every tick: about 250 ms CPU and 2.4 s wall per tick, plus a `conhost.exe` churned per spawn. Measured on 2026-12-04 with 9 sessions: plugin node 13.1% -> 0.7% of one core, conhost 12.3% -> 0%, StreamDeck.exe 9.4% -> ~4%, child spawns in 20 s: 18 tasklist + 5 wsl.exe -> 0. A UNC `/proc` probe costs ~0.3 ms. Slowing the animation tick to 250 ms was tried and reverted: it saved ~1 % of one core (node 1.1% -> 0.3%, StreamDeck.exe within noise) for a visibly choppy spinner. Each frame is a full `setImage` (the app rasterizes the SVG; CSS/SMIL never runs), so cost scales with frame rate, but it is small.
 
 Each `SessionInfo` carries an `origin: "wsl" | "windows"` tag so the right liveness check is applied. A 10s `CACHE_FALLBACK_MS` absorbs transient empty/errored spawns without flickering keys to "finished".
 
@@ -95,7 +95,7 @@ The plugin runs inside the Stream Deck app on Windows where neither `HOME` nor `
 `src/plugin.ts` runs two intervals against the same `state-tracker.ts` instance:
 
 - **Slow tick (1s):** `tracker.tick()` re-reads sessions + liveness + event logs, computes the sorted `DisplayEntry[]`, and `renderAll()`s every slot. Re-entrancy guarded by `slowTickRunning`.
-- **Animation tick (250ms, 6-frame motif cycle):** advances `frame`, then renders only if `tracker.needsAnimation()` is true (any animated motif OR a marquee-overflowing label). Same guard pattern.
+- **Animation tick (120ms):** advances `frame`, then renders only if `tracker.needsAnimation()` is true (any animated motif OR a marquee-overflowing label). Same guard pattern.
 
 `createStateTracker()` owns the cross-tick bookkeeping: `prevLiveIds` (so a session is promoted to `finished` only when it was alive *last tick* — stale junk files from previous CC runs never appear) and `recentlyFinished` (carry-over for `FINISHED_TTL_MS = 3000`ms after death).
 

@@ -1,6 +1,6 @@
-/** Frame count of one motif-animation period (6 x 250 ms tick = 1.5 s).
- *  Defined here because the motif functions are its only consumers. */
-export const ANIMATION_FRAMES = 6;
+/** Frame count of one motif-animation period. Re-exported from states.ts as the
+ *  public name; defined here because the motif functions are its only consumers. */
+export const ANIMATION_FRAMES = 12;
 
 export function spinnerArc(frame: number, color: string): string {
   const cx = 72, cy = 60, r = 22;
@@ -83,16 +83,18 @@ export function planPulse(frame: number, color: string): string {
 
 /** Clawd, the Claude Code mascot, derived from `assets/clawd/clawd-idle-look.svg`
  *  (AGPL-3.0 — see assets/clawd/NOTICE.md). Two channels of life:
- *    - breathe (scaleY 0.98..1, two beats per loop) — driven by `frame`.
- *    - blink every 4 s — driven by `Date.now()`; the window must be >= the
- *      animation tick or a blink can fall between two ticks and be missed.
+ *    - breathe (scaleY 0.98..1 on the upper body, two beats per 12-frame loop)
+ *      — driven by `frame`, naturally fits the 1.44 s motif cycle.
+ *    - blink (~150 ms every 4 s) — driven by `Date.now()` because that cadence
+ *      doesn't divide our 12-frame counter; the 120 ms animation tick is fast
+ *      enough to catch the blink window and render-loop dedups between blinks.
  *  `color` is unused — keeping Clawd's native peach preserves the character
  *  while the idle palette drives chrome. */
 export function clawdIdleLook(frame: number, _color: string): string {
   const breathePhase = ((frame * 2) % ANIMATION_FRAMES) / ANIMATION_FRAMES;
   const breatheTri = breathePhase < 0.5 ? breathePhase * 2 : (1 - breathePhase) * 2;
   const breatheY = (1 - 0.02 * breatheTri).toFixed(3);
-  const blinking = Date.now() % 4000 < 300;
+  const blinking = Date.now() % 4000 < 150;
   const eyeScaleY = blinking ? "0.1" : "1";
   const c = "#DE886D";
   return `<g transform="translate(42 16) scale(4)">
@@ -142,7 +144,7 @@ export function throttledClock(frame: number, color: string): string {
   // "wait it out" beat for an automatic rate-limit backoff, not a "needs you"
   // pulse. Reuses spinnerArc's angle math at half speed for visual continuity.
   const cx = 72, cy = 60, r = 22;
-  const deg = frame * 30;
+  const deg = (Math.floor(frame / 2) * 360) / ANIMATION_FRAMES;
   const rad = ((deg - 90) * Math.PI) / 180;
   const hx = cx + r * 0.7 * Math.cos(rad);
   const hy = cy + r * 0.7 * Math.sin(rad);
@@ -179,8 +181,8 @@ export function subagentBranch(frame: number, color: string): string {
   const [mx1, my1] = toXY(mainR, mainStartDeg);
   const [mx2, my2] = toXY(mainR, mainEndDeg);
   const mainLargeArc = mainSweep > 180 ? 1 : 0;
-  // Opposite direction; 360 deg/cycle (not 720) so 4 fps still shows 6 distinct positions.
-  const satDeg = -(frame * 360) / ANIMATION_FRAMES;
+  // Satellite spins twice as fast, opposite direction.
+  const satDeg = -(frame * 720) / ANIMATION_FRAMES;
   const orbitR = 30;
   const [sx, sy] = toXY(orbitR, satDeg);
   return `<path d="M ${mx1.toFixed(2)} ${my1.toFixed(2)} A ${mainR} ${mainR} 0 ${mainLargeArc} 1 ${mx2.toFixed(2)} ${my2.toFixed(2)}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>

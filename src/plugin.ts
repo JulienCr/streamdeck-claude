@@ -12,7 +12,7 @@ import { checkHooks, HOOK_FIX_HINT } from "./hook-check.js";
 streamDeck.logger.setLevel(LogLevel.DEBUG);
 
 const POLL_MS = 1000;
-const ANIMATION_MS = 250;
+const ANIMATION_MS = 120;
 
 const tracker = createStateTracker();
 let frame = 0;

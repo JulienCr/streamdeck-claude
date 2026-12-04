@@ -20,7 +20,7 @@ import type { TodoStatus } from "../session-events.js";
 const PULSE_BG_PEAK = 0.75;
 /** How many bg-pulse cycles fit into one motif period. >1 makes the tile flash
  *  faster than the motif beats — reads as "urgent / hurry up". */
-const PULSE_BG_SPEED = 1;
+const PULSE_BG_SPEED = 2;
 
 export interface IconOptions {
   state: SessionState;
