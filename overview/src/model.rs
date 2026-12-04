@@ -83,6 +83,29 @@ pub fn age_label(recap_at_ms: i64, now_ms: i64) -> String {
 }
 
 #[cfg(test)]
+pub fn test_session(id: &str, group: &str, slot: Option<u32>, last_activity_at: Option<i64>) -> Session {
+    Session {
+        session_id: id.into(),
+        slot,
+        state: "idle".into(),
+        state_label: String::new(),
+        accent: String::new(),
+        group: group.into(),
+        tool: None,
+        title: String::new(),
+        recap: None,
+        recap_at: None,
+        stale: false,
+        started_at: None,
+        last_activity_at,
+        model: None,
+        branch: None,
+        context_tokens: None,
+        killable: true,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -103,25 +126,7 @@ mod tests {
 
     #[test]
     fn idle_sorted_by_recent_activity() {
-        let mk = |id: &str, group: &str, slot: Option<u32>, at: Option<i64>| Session {
-            session_id: id.into(),
-            slot,
-            state: "idle".into(),
-            state_label: String::new(),
-            accent: String::new(),
-            group: group.into(),
-            tool: None,
-            title: String::new(),
-            recap: None,
-            recap_at: None,
-            stale: false,
-            started_at: None,
-            last_activity_at: at,
-            model: None,
-            branch: None,
-            context_tokens: None,
-            killable: true,
-        };
+        let mk = test_session;
         let all = [
             mk("old", "idle", Some(1), Some(10)),
             mk("none", "idle", Some(2), None),

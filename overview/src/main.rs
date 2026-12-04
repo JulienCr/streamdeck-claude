@@ -10,6 +10,7 @@ mod edge_logic;
 mod model;
 mod net;
 mod platform;
+mod search;
 mod settings;
 mod theme;
 
