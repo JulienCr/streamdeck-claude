@@ -61,3 +61,18 @@ export const WSL_PROC_DIR_FROM_WIN = `\\\\wsl.localhost\\${WSL_DISTRO}\\proc`;
 /** Windows-native sessions dir + settings.json (no WSL involved). */
 export const WIN_SESSIONS_DIR = `${WIN_HOME}\\.claude\\sessions`;
 export const WIN_SETTINGS_FILE = `${WIN_HOME}\\.claude\\settings.json`;
+
+/** The `.claude` dir of a session origin, as readable by this process. */
+export function claudeHomeFor(origin: "wsl" | "windows"): string {
+  if (origin === "windows") return `${WIN_HOME}\\.claude`;
+  return platform() === "win32"
+    ? `\\\\wsl.localhost\\${WSL_DISTRO}${WSL_HOME.replace(/\//g, "\\")}\\.claude`
+    : join(WSL_HOME, ".claude");
+}
+
+/** Maps a transcript path reported by a hook to one this process can read:
+ *  a Linux path seen from a win32 host becomes a `\\wsl.localhost` UNC path. */
+export function toReadablePath(path: string, origin: "wsl" | "windows"): string {
+  if (platform() !== "win32" || origin !== "wsl" || !path.startsWith("/")) return path;
+  return `\\\\wsl.localhost\\${WSL_DISTRO}${path.replace(/\//g, "\\")}`;
+}

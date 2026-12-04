@@ -58,3 +58,26 @@ export type SessionState = keyof typeof STATES;
 /** True for the dedicated background-agent states. The `bg_` prefix is the
  *  single source of truth — render.ts uses this to draw the "bg" badge. */
 export const isBgState = (s: SessionState): boolean => s.startsWith("bg_");
+
+export type StateGroup = "attention" | "working" | "idle";
+
+/** Overview-window metadata per state: French label + grouping. Kept beside
+ *  STATES so a new state is registered in one place. */
+export const STATE_OVERVIEW: Record<SessionState, { label: string; group: StateGroup }> = {
+  working:             { label: "En cours", group: "working" },
+  subagent:            { label: "Sous-agent", group: "working" },
+  idle:                { label: "Inactive", group: "idle" },
+  awaiting:            { label: "En attente", group: "attention" },
+  awaiting_permission: { label: "Permission ?", group: "attention" },
+  awaiting_question:   { label: "Question", group: "attention" },
+  awaiting_plan:       { label: "Plan à valider", group: "attention" },
+  error:               { label: "Erreur", group: "attention" },
+  throttled:           { label: "Limite de débit", group: "working" },
+  compacting:          { label: "Compactage", group: "working" },
+  finished:            { label: "Terminée", group: "idle" },
+  bg_working:             { label: "En cours · arrière-plan", group: "working" },
+  bg_awaiting_permission: { label: "Permission ? · arrière-plan", group: "attention" },
+  bg_awaiting:            { label: "En attente · arrière-plan", group: "attention" },
+  bg_idle:                { label: "Inactive · arrière-plan", group: "idle" },
+  empty:                  { label: "Vide", group: "idle" },
+};
