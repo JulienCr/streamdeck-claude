@@ -104,6 +104,14 @@ export interface SessionInfo {
   origin: SessionOrigin;
   /** Terminal host (from the event-log SessionStart stamp); drives slot-press focus. */
   terminal: TerminalKind;
+  /** Transcript file path stamped at SessionStart (undefined for older sessions). */
+  transcriptPath?: string;
+  /** ts of the last UserPromptSubmit. */
+  lastPromptAt?: number;
+  /** Main-thread tool currently running, if any. */
+  currentTool?: string;
+  /** ts of the last event in the session's NDJSON log. */
+  lastEventAt?: number;
   /** "interactive" par défaut si le json n'a pas de champ `kind`. */
   kind: "interactive" | "bg";
   /** Statut brut NON coercé du json pour les bg (ex. "waiting", "running"). undefined pour interactive ; à ne pas confondre avec rawStatus (coercé "busy"|"idle", inutilisé pour les bg). */
@@ -211,6 +219,10 @@ async function readOneSource(src: SessionSourceDir): Promise<SessionInfo[]> {
           todos: derived.todos,
           origin: src.origin,
           terminal: derived.terminal,
+          transcriptPath: derived.transcriptPath,
+          lastPromptAt: derived.lastPromptAt,
+          currentTool: derived.currentTool,
+          lastEventAt: derived.lastEventAt,
         });
       }),
   );

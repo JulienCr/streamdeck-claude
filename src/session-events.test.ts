@@ -62,6 +62,7 @@ test("SessionStart with no source still resets state", () => {
     permissionMode: undefined,
     todos: [],
     terminal: "unknown",
+    lastEventAt: 0,
   });
 });
 
@@ -208,4 +209,45 @@ test("terminal survives compaction, and a compact stamp restores it after a log 
 test("a UTF-8 BOM (Windows PowerShell 5.1) does not drop the SessionStart term", () => {
   const log = "﻿" + JSON.stringify({ ts: 1, event: "SessionStart", term: "vscode" }) + "\r\n";
   assert.equal(reduceEvents(parseEventLog(log)).terminal, "vscode");
+});
+
+test("transcript stamp is kept across compaction and replaced by a new SessionStart", () => {
+  const kept = reduceEvents([
+    ev("SessionStart", { transcript: "/a.jsonl" }),
+    ev("SessionStart", { source: "compact" }),
+  ]);
+  assert.equal(kept.transcriptPath, "/a.jsonl");
+  const restamped = reduceEvents(parseEventLog(
+    JSON.stringify({ ts: 1, event: "SessionStart", transcript: "/a.jsonl" }) + "\n" +
+    JSON.stringify({ ts: 2, event: "SessionStart", source: "clear", transcript: "/b.jsonl" }),
+  ));
+  assert.equal(restamped.transcriptPath, "/b.jsonl");
+  assert.equal(reduceEvents([ev("SessionStart")]).transcriptPath, undefined);
+});
+
+test("lastPromptAt is the ts of the last UserPromptSubmit", () => {
+  const state = reduceEvents([
+    { ts: 10, event: "UserPromptSubmit" },
+    { ts: 20, event: "Stop" },
+    { ts: 30, event: "UserPromptSubmit" },
+  ]);
+  assert.equal(state.lastPromptAt, 30);
+  assert.equal(reduceEvents([ev("SessionStart")]).lastPromptAt, undefined);
+});
+
+test("currentTool tracks main-thread tools only and clears on Post/Stop/prompt", () => {
+  const running = [ev("UserPromptSubmit"), ev("PreToolUse", { tool: "Bash" })];
+  assert.equal(reduceEvents(running).currentTool, "Bash");
+  assert.equal(reduceEvents([...running, ev("PreToolUse", { tool: "Read", agentId: "a1" })]).currentTool, "Bash");
+  assert.equal(reduceEvents([...running, ev("PostToolUse", { tool: "Bash" })]).currentTool, undefined);
+  assert.equal(reduceEvents([...running, ev("PostToolUseFailure", { tool: "Bash" })]).currentTool, undefined);
+  assert.equal(reduceEvents([...running, ev("PostToolUse", { tool: "Read", agentId: "a1" })]).currentTool, "Bash");
+  assert.equal(reduceEvents([...running, ev("Stop")]).currentTool, undefined);
+  assert.equal(reduceEvents([...running, ev("StopFailure")]).currentTool, undefined);
+  assert.equal(reduceEvents([...running, ev("UserPromptSubmit")]).currentTool, undefined);
+});
+
+test("lastEventAt is the ts of the last event, undefined for an empty log", () => {
+  assert.equal(reduceEvents([{ ts: 10, event: "UserPromptSubmit" }, { ts: 25, event: "Stop" }]).lastEventAt, 25);
+  assert.equal(reduceEvents([]).lastEventAt, undefined);
 });

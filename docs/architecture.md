@@ -59,6 +59,7 @@ Each NDJSON line is `{ts, event}` plus whichever of these apply (all optional, o
 | `notifType` | `notification_type` | Notification only |
 | `source` | `source` | SessionStart only |
 | `term` | hook environment (`TERM_PROGRAM`, `VSCODE_PID`, `VSCODE_GIT_IPC_HANDLE`), not the payload | SessionStart only, `compact` included: `vscode`/`warp`/`iterm`/`other`. Drives [slot-press focus](vscode-focus.md) |
+| `transcript` | `transcript_path` | SessionStart only, `compact` included. Lets the Overview window read the session's recap/title from the transcript |
 | `errorType` | `error_type` | StopFailure only |
 | `todos` | `tool_input.todos[*].status` | PostToolUse[TodoWrite] only |
 | `agentId` | `agent_id` | Present when the event fired inside a subagent — logged under the **parent** session_id regardless |
