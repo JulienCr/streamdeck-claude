@@ -101,9 +101,10 @@ async function listPsRows(): Promise<ProcRow[]> {
 
 function listRows(origin: SessionOrigin): Promise<ProcRow[]> {
   const host = platform();
-  if (origin === "wsl") return readProcRows(host === "win32" ? WSL_PROC_DIR_FROM_WIN : "/proc");
-  if (host === "win32") return listWindowsRows();
-  return host === "darwin" ? listPsRows() : readProcRows("/proc");
+  // Origin only distinguishes namespaces on Windows: native macOS sessions are tagged "wsl".
+  if (host === "darwin") return listPsRows();
+  if (host !== "win32") return readProcRows("/proc");
+  return origin === "wsl" ? readProcRows(WSL_PROC_DIR_FROM_WIN) : listWindowsRows();
 }
 
 /** Drops cache entries for sessions not in `keep`. */
