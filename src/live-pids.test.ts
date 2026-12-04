@@ -5,8 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createLivenessChecker, killProbe, type Probe, type ProbeResult } from "./live-pids.js";
-import { pruneDeadSessions, type SessionInfo } from "./sessions.js";
+import type { Probe, ProbeResult } from "./live-pids.js";
+import type { SessionInfo } from "./sessions.js";
+
+// env.ts throws on unreplaced build sentinels (tsx skips rollup's transform), so
+// give it a distro before the subjects load — needed on macOS / non-WSL Linux.
+process.env.WSL_DISTRO_NAME ??= "test-distro";
+const { createLivenessChecker, killProbe } = await import("./live-pids.js");
+const { pruneDeadSessions } = await import("./sessions.js");
 
 function session(pid: number, origin: "wsl" | "windows" = "wsl"): SessionInfo {
   return { sessionId: `sid-${origin}-${pid}`, pid, origin, kind: "interactive", startedAt: 0 } as unknown as SessionInfo;
