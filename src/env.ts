@@ -55,6 +55,9 @@ export const WSL_RELOAD_FILE_FROM_WIN =
 export const WSL_SETTINGS_FILE_FROM_WIN =
   `\\\\wsl.localhost\\${WSL_DISTRO}${WSL_HOME.replace(/\//g, "\\")}\\.claude\\settings.json`;
 
+/** The WSL distro's /proc as UNC; a PID's existence there mirrors `kill -0`. */
+export const WSL_PROC_DIR_FROM_WIN = `\\\\wsl.localhost\\${WSL_DISTRO}\\proc`;
+
 /** Windows-native sessions dir + settings.json (no WSL involved). */
 export const WIN_SESSIONS_DIR = `${WIN_HOME}\\.claude\\sessions`;
 export const WIN_SETTINGS_FILE = `${WIN_HOME}\\.claude\\settings.json`;

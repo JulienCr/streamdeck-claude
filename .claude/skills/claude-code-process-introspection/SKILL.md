@@ -1,6 +1,6 @@
 ---
 name: claude-code-process-introspection
-description: Use when building a tool that needs to detect or monitor live Claude Code CLI sessions across WSL and Windows-native installs — reading per-pid state from `~/.claude/sessions/<pid>.json`, checking process liveness in two namespaces, and installing Notification hooks idempotently in both shells. Covers the session schema, the dual-origin layout, the tasklist `/FI` AND-quirk, the PowerShell stdin gotcha, and the `<sessionId>.notify.json` pattern for surfacing "awaiting permission" state without modifying Claude itself.
+description: Use when building a tool that needs to detect or monitor live Claude Code CLI sessions across WSL and Windows-native installs — reading per-pid state from `~/.claude/sessions/<pid>.json`, checking liveness in two namespaces, and installing Notification hooks idempotently in both shells. Covers the session schema, the dual-origin layout, spawn-free liveness, the tasklist AND-trap, the PowerShell stdin gotcha, and the `<sessionId>.notify.json` pattern for surfacing "awaiting permission" state without modifying Claude itself.
 ---
 
 # Claude Code process introspection
@@ -46,29 +46,32 @@ WSL `claude` and Windows-native `claude` are **completely separate installs with
 
 A monitoring tool that wants both must read both directories AND tag each session with its origin so the right liveness check is applied. Reference implementation: `src/sessions.ts` in `streamdeck-claude` — `SessionOrigin = "wsl" | "windows"` carried through every record.
 
-## Liveness checks (two paths)
+## Liveness checks (two paths, spawn-free)
 
-### WSL pids — `kill -0` over `wsl.exe`
+### WSL pids from Windows: UNC `/proc`
 
-From a Windows-side consumer:
-```sh
-wsl.exe -d Ubuntu -- bash -c 'kill -0 234003 2>/dev/null && echo 234003; kill -0 234004 2>/dev/null && echo 234004'
+```ts
+await fs.access(`\\\\wsl.localhost\\${distro}\\proc\\${pid}`); // ENOENT = dead
 ```
 
-Batch all candidate PIDs into one bash `-c` script and parse the printed lines. One spawn per tick (~50–200 ms cold).
+~0.3 ms per probe, no child process. **Canary first**: probe `proc\1`; if it fails (WSL stopped or unreachable) the whole check is a failure, not "all dead". Any error other than ENOENT is also a failure.
 
-### Windows pids — `tasklist.exe`
+### Windows pids: `process.kill(pid, 0)`
+
+From Node, signal 0 checks existence without a spawn: EPERM = alive (just not signalable), ESRCH = dead, any other errno = check failure. Works on win32 too.
+
+### Fallback / CLI: spawning tools
 
 ```sh
-tasklist.exe /NH /FO CSV
+wsl.exe -d Ubuntu -- bash -c 'kill -0 234003 2>/dev/null && echo 234003'   # WSL pids, batch into one -c script
+tasklist.exe /NH /FO CSV                                                    # Windows pids, one CSV row per process
 ```
-returns one CSV row per process: `"image.exe","<pid>","Console","1","123 K"`. Parse the second column, intersect with candidate PIDs.
 
-> **Trap**: `tasklist /FI "PID eq <n>"` works for one PID, but **multiple `/FI "PID eq <n>"` filters are AND'd**, not OR'd, so batch-filtering returns zero results ("no task matches the specified criteria"). Don't try to batch — just dump everything once and intersect in code.
+> **Trap**: multiple `tasklist /FI "PID eq <n>"` filters are AND'd, not OR'd, so batch-filtering returns zero results. Dump everything once and intersect in code. Spawning these every tick measured ~250 ms CPU + a conhost.exe churned per spawn; avoid in a poller.
 
-### Reliability — both spawn paths flicker
+### Reliability: a failed check must never read as dead
 
-`wsl.exe` and `tasklist.exe` occasionally return success with empty stdout under load. If your liveness check returns "0 alive" while you have running sessions, every slot on your UI flips to "finished". Cache the previous good answer per origin and reuse for ~10 s on transient empty results. Reference: `src/live-pids.ts` (`parseAndCache` + `CACHE_FALLBACK_MS`).
+Transient failures (WSL down, unexpected errno, a spawn returning empty stdout) must not flip every slot to "finished". Keep the last good answer per origin and reuse it for ~10 s, then fall back to an empty set, and report the origin as failed so the caller never prunes session files on it. Reference: `src/live-pids.ts` (`createLivenessChecker`, `CACHE_FALLBACK_MS`, `failedOrigins`).
 
 ## Stale-file handling
 
