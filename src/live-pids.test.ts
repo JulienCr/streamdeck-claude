@@ -61,8 +61,9 @@ test("killProbe: the current process is alive and a reaped child is dead (real p
 
 test("a dead PID with a healthy WSL canary is reported dead and not as a failure", async () => {
   const check = checker({ wsl: table({ 10: "alive" }), canary: async () => true });
-  const res = await check([session(10), session(11)]);
-  assert.deepEqual([...res.live], ["sid-wsl-10"]);
+  const sessions = [session(10), session(11)];
+  const res = await check(sessions);
+  assert.deepEqual([...res.live], [sessions[0]]);
   assert.equal(res.error, undefined);
   assert.equal(res.failedOrigins.size, 0);
 });
@@ -109,10 +110,34 @@ test("pruneDeadSessions leaves files of a skipped origin alone and deletes them 
     await writeFile(file, "{}");
     const old = new Date(Date.now() - 3_600_000);
     await utimes(file, old, old);
-    await pruneDeadSessions([s], new Set(), Date.now(), new Set(["wsl"]), sources);
+    await pruneDeadSessions([s], new Set<SessionInfo>(), Date.now(), new Set(["wsl"]), sources);
     await stat(file);
-    await pruneDeadSessions([s], new Set(), Date.now(), new Set(), sources);
+    await pruneDeadSessions([s], new Set<SessionInfo>(), Date.now(), new Set(), sources);
     await assert.rejects(stat(file), { code: "ENOENT" });
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("two files sharing a sessionId: liveness is per file, dead json pruned, shared events log kept", async () => {
+  const tmpDir = await mkdtemp(join(tmpdir(), "prune-dup-"));
+  const sources = [{ origin: "wsl" as const, path: tmpDir }];
+  const dead = { ...session(100), sessionId: "shared-sid" };
+  const alive = { ...session(200), sessionId: "shared-sid" };
+  const events = join(tmpDir, "shared-sid.events.ndjson");
+  try {
+    const res = await checker({ wsl: table({ 200: "alive" }), canary: async () => true })([dead, alive]);
+    assert.deepEqual([...res.live], [alive]);
+
+    const old = new Date(Date.now() - 3_600_000);
+    for (const f of ["100.json", "200.json", "shared-sid.events.ndjson"]) {
+      await writeFile(join(tmpDir, f), "{}");
+      await utimes(join(tmpDir, f), old, old);
+    }
+    assert.equal(await pruneDeadSessions([dead, alive], res.live, Date.now(), new Set(), sources), 1);
+    await assert.rejects(stat(join(tmpDir, "100.json")), { code: "ENOENT" });
+    await stat(join(tmpDir, "200.json"));
+    await stat(events);
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }

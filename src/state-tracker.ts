@@ -60,9 +60,17 @@ export function createStateTracker() {
         (lastReadError ? ` readError=${lastReadError}` : ""),
     );
 
-    const liveEntries: DisplayEntry[] = sessions
-      .filter((s) => live.has(s.sessionId))
-      .map((session) => ({ session, state: deriveState(session, true) }));
+    // Two files can share a sessionId (orphan + `--continue`): keep the newest.
+    const newestBySid = new Map<string, SessionInfo>();
+    for (const s of sessions) {
+      if (!live.has(s)) continue;
+      const prev = newestBySid.get(s.sessionId);
+      if (!prev || s.startedAt > prev.startedAt) newestBySid.set(s.sessionId, s);
+    }
+    const liveEntries: DisplayEntry[] = [...newestBySid.values()].map((session) => ({
+      session,
+      state: deriveState(session, true),
+    }));
 
     // Promote a session into "finished" only if it was alive last tick and is gone now.
     // Stale session files (whose process hasn't been seen alive since we started)
