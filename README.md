@@ -48,6 +48,7 @@ Other permission modes (`default`, `acceptEdits`, `auto`, `dontAsk`) keep the de
   If no match is found, the clipboard copy still happens so you can paste the path.
 - **Long-press (≥500 ms) → reset that session's state log** — useful if a stuck `awaiting` lingers.
 - **Setup key** — wipes all event logs and re-renders every slot in one press. Also self-checks the hook registration: if it's stale or missing (icons would silently break — e.g. a permission padlock that never clears), the key shows an amber **HOOKS** warning. Fix with `pnpm install:hook`, then reload.
+- **Overview key** — opens the Claude Overview window (or raises it if already running). Needs the binary: `pnpm build:overview` (needs Rust; on WSL it builds with the Windows `cargo.exe`).
 
 ## Compatibility
 
@@ -98,7 +99,7 @@ After linking, **quit + relaunch the Stream Deck app** (right-click tray icon �
 
 ## Usage
 
-Drag **Claude Session Slot** onto as many keys as you want to dedicate to live sessions. The plugin orders them by deck position (top-to-bottom, left-to-right). Optionally, drag the **Claude Setup** action onto one more key as a maintenance button.
+Drag **Claude Session Slot** onto as many keys as you want to dedicate to live sessions. The plugin orders them by deck position (top-to-bottom, left-to-right). Optionally, drag the **Claude Setup** action onto one more key as a maintenance button, and **Claude Overview** on one more for the overview window.
 
 Run `claude` in a terminal — the first slot fills with the project name, amber while working, blue when idle. Open `claude` in another `cwd` and slot 2 lights up.
 
