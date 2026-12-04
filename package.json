@@ -8,6 +8,7 @@
     "build": "rollup -c",
     "watch": "rollup -c -w --watch.onEnd=\"bash scripts/reload-plugin.sh\"",
     "icons:render": "tsx scripts/render-icons.mjs",
+    "build:overview": "bash scripts/build-overview.sh",
     "icons:static": "node scripts/render-static-pngs.mjs",
     "install:hook": "bash scripts/install-hook.sh",
     "install:hook:windows": "bash scripts/install-hook.sh --target=windows",

@@ -2,12 +2,15 @@ import streamDeck, { LogLevel } from "@elgato/streamdeck";
 import { ANIMATION_FRAMES } from "./icons/index.js";
 import { SlotAction } from "./slot-action.js";
 import { SetupAction } from "./setup-action.js";
+import { OverviewAction } from "./overview-action.js";
+import { startResidentOverview } from "./overview-launcher.js";
 import { watchForReload } from "./reload-watcher.js";
 import { createStateTracker } from "./state-tracker.js";
 import { renderAll } from "./render-loop.js";
 import { wipeAllEventLogs, wipeSessionEventLog, type SessionOrigin } from "./sessions.js";
 import { killSession } from "./kill-session.js";
 import { checkHooks, HOOK_FIX_HINT } from "./hook-check.js";
+import { startOverviewServer } from "./overview-server.js";
 
 streamDeck.logger.setLevel(LogLevel.DEBUG);
 
@@ -63,7 +66,10 @@ const setupAction = new SetupAction(refreshNow);
 
 streamDeck.actions.registerAction(slotAction);
 streamDeck.actions.registerAction(setupAction);
+streamDeck.actions.registerAction(new OverviewAction());
 await streamDeck.connect();
+void startResidentOverview();
+startOverviewServer({ getEntries: tracker.getEntries, getSlotCount: () => slotAction.orderedActions().length, killSession: killSlot });
 
 watchForReload({ pollMs: POLL_MS });
 

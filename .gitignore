@@ -7,3 +7,7 @@ com.julien.claudesessions.sdPlugin/logs/
 # Build artifacts
 *.tgz
 dist/
+
+# Overview window binary + crate build output
+com.julien.claudesessions.sdPlugin/bin/claude-overview*
+overview/target/

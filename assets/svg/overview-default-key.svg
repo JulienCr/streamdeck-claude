@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <!-- Default Overview key: dark bg, rounded border, panel glyph with session rows, OVERVIEW label. -->
+  <rect width="144" height="144" fill="#0f1115"/>
+  <rect x="2" y="2" width="140" height="140" rx="14" ry="14"
+        fill="none" stroke="#374151" stroke-opacity="0.78" stroke-width="2"/>
+  <rect x="26" y="22" width="92" height="76" rx="10" fill="none" stroke="#f97316" stroke-width="5"/>
+  <g fill="#f97316">
+    <circle cx="46" cy="44" r="6"/>
+    <circle cx="46" cy="60" r="6"/>
+    <circle cx="46" cy="76" r="6"/>
+  </g>
+  <g stroke="#f97316" stroke-width="5" stroke-linecap="round">
+    <line x1="64" y1="44" x2="100" y2="44"/>
+    <line x1="64" y1="60" x2="100" y2="60"/>
+    <line x1="64" y1="76" x2="100" y2="76"/>
+  </g>
+  <text x="72" y="124" text-anchor="middle"
+        font-family="-apple-system, 'Segoe UI', system-ui, sans-serif"
+        font-size="14" font-weight="700" letter-spacing="0.18em"
+        fill="#9ca3af">OVERVIEW</text>
+</svg>

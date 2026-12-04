@@ -26,6 +26,7 @@ $errorType = $null
 $agentId   = $null
 $agentType = $null
 $mode      = $null
+$transcript = $null
 if ($payload) {
     try {
         $obj       = $payload | ConvertFrom-Json
@@ -45,6 +46,8 @@ if ($payload) {
         $agentId   = $obj.agent_id
         $agentType = $obj.agent_type
         $mode      = $obj.permission_mode
+        # transcript_path is stamped at SessionStart only.
+        if ($obj.hook_event_name -eq 'SessionStart') { $transcript = $obj.transcript_path }
     } catch {
         $sessionId = $null
     }
@@ -121,6 +124,7 @@ if ($agentId)              { $entry.agentId    = $agentId }
 if ($agentType)            { $entry.agentType  = $agentType }
 if ($mode)                 { $entry.mode       = $mode }
 if ($termKind)             { $entry.term       = $termKind }
+if ($transcript)           { $entry.transcript = $transcript }
 if ($null -ne $todos)      { $entry.todos      = $todos }
 if ($null -ne $bgRunning)  { $entry.bgRunning  = $bgRunning }
 $line = $entry | ConvertTo-Json -Compress

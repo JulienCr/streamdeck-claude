@@ -37,6 +37,8 @@ export interface SessionEvent {
   bgRunning?: number;
   /** Terminal host, present only on the SessionStart line. */
   term?: string;
+  /** Transcript file path (CC's `transcript_path`), present only on SessionStart. */
+  transcript?: string;
 }
 
 /** What the icon needs, derived from the event log. The session's busy/idle
@@ -73,6 +75,14 @@ export interface DerivedState {
   todos: TodoStatus[];
   /** Which terminal hosts this session (from the SessionStart hook stamp). */
   terminal: TerminalKind;
+  /** Last `transcript` stamp seen; kept across compaction. */
+  transcriptPath?: string;
+  /** `ts` of the last UserPromptSubmit. */
+  lastPromptAt?: number;
+  /** Tool of the last main-thread PreToolUse still awaiting its PostToolUse. */
+  currentTool?: string;
+  /** `ts` of the last event in the log. */
+  lastEventAt?: number;
 }
 
 /** Internal accumulator: DerivedState (minus the computed `subagentActive`)
@@ -114,7 +124,13 @@ export function reduceEvents(events: readonly SessionEvent[]): DerivedState {
   let state = ZERO;
   for (const ev of events) state = applyEvent(state, ev);
   const { inTurn: _inTurn, activeSubagents, legacySubagentDepth, pendingPermissionAgent: _pending, ...derived } = state;
-  return { ...derived, subagentActive: activeSubagents.size > 0 || legacySubagentDepth > 0 };
+  const out: DerivedState = { ...derived, subagentActive: activeSubagents.size > 0 || legacySubagentDepth > 0 };
+  // Optional fields are dropped rather than left as explicit undefined keys.
+  if (out.transcriptPath === undefined) delete out.transcriptPath;
+  if (out.lastPromptAt === undefined) delete out.lastPromptAt;
+  if (out.currentTool === undefined) delete out.currentTool;
+  if (events.length > 0) out.lastEventAt = events[events.length - 1].ts;
+  return out;
 }
 
 /** Clears awaitingPermission only if `ev` belongs to the agent (or "main")
@@ -141,8 +157,12 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
     case "SessionStart":
       // source=compact fires mid-turn: keep state, only end `compacting`. Its
       // term stamp still applies, so a log wiped earlier regains the terminal.
-      if (ev.source !== "compact") return { ...ZERO, terminal: normaliseTerm(ev.term) };
-      return { ...state, compacting: false, terminal: ev.term ? normaliseTerm(ev.term) : state.terminal };
+      if (ev.source !== "compact") return { ...ZERO, terminal: normaliseTerm(ev.term), transcriptPath: ev.transcript };
+      return {
+        ...state, compacting: false,
+        terminal: ev.term ? normaliseTerm(ev.term) : state.terminal,
+        transcriptPath: ev.transcript ?? state.transcriptPath,
+      };
 
     case "SessionEnd":
       return ZERO;
@@ -151,7 +171,7 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
       // Reset (as at Stop) so a missed SubagentStop or stale padlock can't leak
       // across turns. bgRunning is kept: background work outlives turns.
       return {
-        ...state, inTurn: true,
+        ...state, inTurn: true, lastPromptAt: ev.ts, currentTool: undefined,
         awaiting: false, awaitingPermission: false, awaitingQuestion: false, awaitingPlan: false, errored: false, throttled: false,
         activeSubagents: new Set(), legacySubagentDepth: 0, pendingPermissionAgent: undefined,
       };
@@ -191,7 +211,10 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
       // only awaitingPermission needs the match (see clearAwaitingPermissionIfOwner).
       // Order is safe: the PreToolUse that *triggers* a permission_prompt fires
       // BEFORE its Notification, so this never clears the prompt it raises.
-      const next = { ...state, awaiting: false, ...clearAwaitingPermissionIfOwner(state, ev) };
+      const next = {
+        ...state, awaiting: false, ...clearAwaitingPermissionIfOwner(state, ev),
+        currentTool: ev.agentId === undefined ? ev.tool : state.currentTool,
+      };
       if (ev.tool === "ExitPlanMode") return { ...next, awaitingPlan: true };
       if (ev.tool === "AskUserQuestion") return { ...next, awaitingQuestion: true };
       return next;
@@ -199,7 +222,10 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
 
     case "PostToolUse":
     case "PostToolUseFailure": {
-      const next = { ...state, awaiting: false, ...clearAwaitingPermissionIfOwner(state, ev) };
+      const next = {
+        ...state, awaiting: false, ...clearAwaitingPermissionIfOwner(state, ev),
+        currentTool: ev.agentId === undefined ? undefined : state.currentTool,
+      };
       if (ev.tool === "ExitPlanMode") return { ...next, awaitingPlan: false };
       if (ev.tool === "AskUserQuestion") return { ...next, awaitingQuestion: false };
       if (ev.event === "PostToolUse" && ev.tool === "TodoWrite" && ev.todos) return { ...next, todos: ev.todos };
@@ -210,7 +236,7 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
       // Foreground subagents end with their turn; reset absorbs a missed
       // SubagentStop. Background ones are counted by bgRunning instead.
       return {
-        ...state, inTurn: false,
+        ...state, inTurn: false, currentTool: undefined,
         awaiting: false, awaitingPermission: false, awaitingQuestion: false, awaitingPlan: false, throttled: false, compacting: false,
         activeSubagents: new Set(), legacySubagentDepth: 0, pendingPermissionAgent: undefined,
         bgRunning: ev.bgRunning ?? state.bgRunning,
@@ -221,6 +247,7 @@ function applyEventCore(state: ReducerState, ev: SessionEvent): ReducerState {
       return {
         ...state,
         inTurn: false,
+        currentTool: undefined,
         awaiting: false, awaitingPermission: false, awaitingQuestion: false, awaitingPlan: false,
         errored: !throttling,
         throttled: throttling,
@@ -279,6 +306,7 @@ export function parseEventLog(text: string): SessionEvent[] {
           mode: typeof obj.mode === "string" ? obj.mode : undefined,
           bgRunning: typeof obj.bgRunning === "number" ? obj.bgRunning : undefined,
           term: typeof obj.term === "string" ? obj.term : undefined,
+          transcript: typeof obj.transcript === "string" ? obj.transcript : undefined,
         });
       }
     } catch {

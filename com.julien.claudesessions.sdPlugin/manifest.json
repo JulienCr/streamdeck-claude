@@ -62,6 +62,23 @@
           "ShowTitle": false
         }
       ]
+    },
+    {
+      "Name": "Claude Overview",
+      "UUID": "com.julien.claudesessions.overview",
+      "Icon": "imgs/actions/overview/icon",
+      "Tooltip": "Open the Claude Overview window, or bring it to the front if it is already running.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/overview/key",
+          "TitleAlignment": "middle",
+          "ShowTitle": false
+        }
+      ]
     }
   ]
 }

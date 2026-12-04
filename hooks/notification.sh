@@ -29,6 +29,11 @@ ERROR_TYPE="$(printf '%s' "$INPUT" | jq -r '.error_type // empty' 2>/dev/null ||
 AGENT_ID="$(printf '%s' "$INPUT" | jq -r '.agent_id // empty' 2>/dev/null || true)"
 AGENT_TYPE="$(printf '%s' "$INPUT" | jq -r '.agent_type // empty' 2>/dev/null || true)"
 MODE="$(printf '%s' "$INPUT" | jq -r '.permission_mode // empty' 2>/dev/null || true)"
+# transcript_path is stamped at SessionStart only (the Overview window reads recaps from it).
+TRANSCRIPT=""
+if [ "$EVENT" = "SessionStart" ]; then
+  TRANSCRIPT="$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
+fi
 
 if [ -z "${SESSION_ID:-}" ] || [ -z "${EVENT:-}" ]; then
   echo '{}'
@@ -104,6 +109,7 @@ jq -nc \
   --arg agentId "$AGENT_ID" \
   --arg agentType "$AGENT_TYPE" \
   --arg mode "$MODE" \
+  --arg transcript "$TRANSCRIPT" \
   --argjson todos "$TODOS_JSON" \
   --argjson bgRunning "$BG_RUNNING_JSON" \
   '{ts: $ts, event: $event}
@@ -115,6 +121,7 @@ jq -nc \
    | (if $agentType != ""   then . + {agentType: $agentType} else . end)
    | (if $mode      != ""   then . + {mode:      $mode}      else . end)
    | (if $term      != ""   then . + {term:      $term}      else . end)
+   | (if $transcript != ""  then . + {transcript: $transcript} else . end)
    | (if $todos     != null then . + {todos:     $todos}     else . end)
    | (if $bgRunning != null then . + {bgRunning: $bgRunning} else . end)' \
   >> "$TARGET"
