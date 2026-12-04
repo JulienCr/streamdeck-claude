@@ -1,11 +1,12 @@
 use crate::details::{self, Hub, Kill};
 use crate::model::{age_label, in_group, now_ms, Session, GROUPS};
 use crate::net::{self, NetState, Poller, Shared};
+use crate::search;
 use crate::settings::{self, Mode, Settings, CONTEXT_WINDOWS};
 use crate::{cmd, edge, platform};
 use crate::theme::{self, bold, icon, regular, Palette};
 use eframe::egui::{
-    self, epaint::RectShape, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, FontId, Layout,
+    self, epaint::RectShape, Event, Key, Modifiers, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, FontId, Layout,
     Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportCommand,
     WindowLevel,
 };
@@ -56,6 +57,10 @@ pub struct App {
     pin_applied: Option<(bool, Mode)>,
     persist_geometry: bool,
     start_visible: bool,
+    query: String,
+    selected: Option<String>,
+    /// Set when the selection changed, so the next paint scrolls it into view once.
+    scroll_to_selected: bool,
 }
 
 impl App {
@@ -108,6 +113,9 @@ impl App {
             pin_applied: None,
             persist_geometry: cli.size.is_none(),
             start_visible,
+            query: String::new(),
+            selected: None,
+            scroll_to_selected: false,
         }
     }
 }
@@ -245,6 +253,8 @@ struct Env<'a> {
     hub: &'a mut Hub,
     demo: bool,
     context_window: u64,
+    selected: Option<&'a str>,
+    scroll_to_selected: bool,
 }
 
 fn ring_color(ratio: f32, pal: &Palette) -> Color32 {
@@ -422,6 +432,12 @@ fn section(ui: &mut Ui, title: &str, sessions: &[&Session], cols: usize, env: &m
                 net::focus(&s.session_id);
             }
             paint_card(ui, idx, rect, s, grid, hovered, pal);
+            if env.selected == Some(s.session_id.as_str()) {
+                ui.painter().rect_stroke(rect, RADIUS, Stroke::new(2.0, theme::CLAUDE_ORANGE), StrokeKind::Inside);
+                if env.scroll_to_selected {
+                    ui.scroll_to_rect(rect, None);
+                }
+            }
             if stopping {
                 ui.painter().rect_filled(rect, RADIUS, pal.bg.gamma_multiply(0.45));
             }
@@ -507,11 +523,16 @@ impl eframe::App for App {
             (st.sessions.clone(), st.reachable)
         };
         self.hub.begin_frame(&sessions);
+        self.handle_search_keys(&ctx, &sessions);
         let frame = egui::Frame::NONE.fill(pal.bg).inner_margin(egui::Margin::symmetric(16, 14));
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let width = ui.available_width();
             self.header(ui, &pal, sessions.len(), reachable, width);
             ui.add_space(6.0);
+            let matched = sessions.iter().filter(|s| search::matches(s, &self.query)).count();
+            if !self.query.is_empty() {
+                search_bar(ui, &self.query, matched, sessions.len(), width, &pal);
+            }
             if reachable == Some(false) {
                 banner(ui, &pal);
             }
@@ -521,9 +542,21 @@ impl eframe::App for App {
                     ui.add_space(24.0);
                     ui.label(RichText::new("Aucune session active").font(regular(13.0)).color(pal.faint));
                 }
-                let mut env = Env { pal: &pal, hub: &mut self.hub, demo: self.demo, context_window: self.settings.context_window };
+                if matched == 0 && !sessions.is_empty() {
+                    ui.add_space(24.0);
+                    ui.label(RichText::new("Aucune session ne correspond").font(regular(13.0)).color(pal.faint));
+                }
+                let mut env = Env {
+                    pal: &pal,
+                    hub: &mut self.hub,
+                    demo: self.demo,
+                    context_window: self.settings.context_window,
+                    selected: self.selected.as_deref(),
+                    scroll_to_selected: self.scroll_to_selected,
+                };
                 for (group, title) in GROUPS {
-                    let items = in_group(&sessions, group);
+                    let mut items = in_group(&sessions, group);
+                    items.retain(|s| search::matches(s, &self.query));
                     if !items.is_empty() {
                         section(ui, title, &items, cols, &mut env);
                     }
@@ -533,6 +566,7 @@ impl eframe::App for App {
                 }
             });
         });
+        self.scroll_to_selected = false;
         if self.active {
             if self.hub.pulsing {
                 ctx.request_repaint_after(Duration::from_millis(33));
@@ -601,6 +635,8 @@ impl App {
     }
 
     fn on_show(&mut self, ctx: &egui::Context) {
+        self.query.clear();
+        self.selected = None;
         match self.settings.mode {
             Mode::Window => {
                 self.show_window(ctx);
@@ -756,6 +792,71 @@ impl App {
         }
     }
 
+    /// Type-to-filter and arrow/Enter navigation; handled keys are consumed from the input queue.
+    fn handle_search_keys(&mut self, ctx: &egui::Context, sessions: &[Session]) {
+        if !ctx.input(|i| i.focused) || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let before = self.query.clone();
+        let (enter, down, up) = ctx.input_mut(|i| {
+            if i.consume_key(Modifiers::NONE, Key::Escape) && (!self.query.is_empty() || self.selected.is_some()) {
+                self.query.clear();
+                self.selected = None;
+            }
+            if i.consume_key(Modifiers::NONE, Key::Backspace) {
+                self.query.pop();
+            }
+            i.events.retain(|e| match e {
+                Event::Text(text) => {
+                    for c in text.chars().filter(|c| !c.is_control()) {
+                        if !(c == ' ' && self.query.is_empty()) {
+                            self.query.push(c);
+                        }
+                    }
+                    false
+                }
+                _ => true,
+            });
+            (
+                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                i.consume_key(Modifiers::NONE, Key::ArrowUp),
+            )
+        });
+
+        let mut order: Vec<&Session> = Vec::new();
+        for (group, _) in GROUPS {
+            order.extend(in_group(sessions, group).into_iter().filter(|s| search::matches(s, &self.query)));
+        }
+        let ids: Vec<&str> = order.iter().map(|s| s.session_id.as_str()).collect();
+        let previous = self.selected.clone();
+        if self.query != before && !self.query.is_empty() {
+            self.selected = ids.first().map(|id| id.to_string());
+        }
+        if down != up {
+            self.selected = search::step(&ids, self.selected.as_deref(), if down { 1 } else { -1 });
+        }
+        if self.selected.as_deref().is_some_and(|sel| !ids.contains(&sel)) {
+            self.selected = ids.first().map(|id| id.to_string());
+        }
+
+        if enter {
+            let target = order.iter().find(|s| self.selected.as_deref() == Some(s.session_id.as_str()));
+            if let Some(s) = target {
+                let stopping = matches!(self.hub.kill_state(&s.session_id), Some(Kill::Stopping(_)));
+                if !self.demo && !stopping {
+                    net::focus(&s.session_id);
+                }
+                self.query.clear();
+                self.selected = None;
+            }
+        }
+        if self.selected != previous {
+            self.scroll_to_selected = true;
+            ctx.request_repaint();
+        }
+    }
+
     fn header(&mut self, ui: &mut Ui, pal: &Palette, count: usize, reachable: Option<bool>, width: f32) {
         let edge_mode = self.settings.mode == Mode::Edge;
         let compact = width < 440.0;
@@ -814,6 +915,29 @@ impl App {
             });
         });
     }
+}
+
+fn search_bar(ui: &mut Ui, query: &str, matched: usize, total: usize, width: f32, pal: &Palette) {
+    egui::Frame::NONE
+        .fill(pal.card)
+        .stroke(Stroke::new(1.0, pal.border))
+        .corner_radius(RADIUS)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(RichText::new(ph::MAGNIFYING_GLASS).font(icon(15.0)).color(pal.muted));
+                ui.label(RichText::new(query).font(regular(13.5)).color(pal.text));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{matched} / {total}")).font(regular(12.5)).color(pal.muted));
+                    if width >= 440.0 {
+                        ui.label(RichText::new("Échap pour effacer").font(regular(11.5)).color(pal.faint));
+                    }
+                });
+            });
+        });
+    ui.add_space(4.0);
 }
 
 fn banner(ui: &mut Ui, pal: &Palette) {
