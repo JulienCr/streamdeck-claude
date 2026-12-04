@@ -7,8 +7,8 @@ export type ProbeResult = "alive" | "dead" | "error";
 export type Probe = (pid: number) => Promise<ProbeResult>;
 
 export interface LivenessResult {
-  /** Set of sessionIds whose process is currently alive. */
-  live: Set<string>;
+  /** Session entries (by object identity) whose process is currently alive. Per file: two files can share a sessionId. */
+  live: Set<SessionInfo>;
   /** Whether any portion of the answer came from a cached fallback. */
   fromCache: boolean;
   /** Diagnostic when something went wrong. */
@@ -129,13 +129,13 @@ export function createLivenessChecker(opts: LivenessOptions) {
           }),
     ]);
 
-    const live = new Set<string>();
+    const live = new Set<SessionInfo>();
     for (const s of sessions) {
       if (s.kind === "bg") {
-        if (bgAlive(s, t)) live.add(s.sessionId);
+        if (bgAlive(s, t)) live.add(s);
         continue;
       }
-      if ((s.origin === "wsl" ? wslRes : winRes).live.has(s.pid)) live.add(s.sessionId);
+      if ((s.origin === "wsl" ? wslRes : winRes).live.has(s.pid)) live.add(s);
     }
 
     const failedOrigins = new Set<SessionOrigin>();

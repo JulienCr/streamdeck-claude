@@ -260,8 +260,8 @@ export async function readAllSessions(): Promise<SessionInfo[]> {
  *  json but whose first liveness probe flaked (or one shown briefly as finished). */
 const PRUNE_GRACE_MS = 60_000;
 
-/** Deletes `<pid>.json` and its orphan `<sid>.events.ndjson` for interactive
- *  sessions that are not live and whose file is older than PRUNE_GRACE_MS.
+/** Deletes `<pid>.json` (and `<sid>.events.ndjson` unless a live file shares the
+ *  sessionId) for interactive sessions that are not live and whose file is older than PRUNE_GRACE_MS.
  *  bg sessions are skipped (shared daemon PID). Origins in `skipOrigins` are
  *  skipped too: their liveness check failed, so "not live" proves nothing.
  *  Best-effort: unlink errors are swallowed and retried next tick.
@@ -269,15 +269,16 @@ const PRUNE_GRACE_MS = 60_000;
  *  @returns the number of session files removed. */
 export async function pruneDeadSessions(
   sessions: SessionInfo[],
-  liveIds: Set<string>,
+  live: ReadonlySet<SessionInfo>,
   now: number,
   skipOrigins: ReadonlySet<SessionOrigin> = new Set(),
   sources: readonly SessionSourceDir[] = SESSION_SOURCES,
 ): Promise<number> {
   let pruned = 0;
+  const liveSids = new Set([...live].map((s) => s.sessionId));
   await Promise.all(
     sessions
-      .filter((s) => s.kind !== "bg" && !skipOrigins.has(s.origin) && !liveIds.has(s.sessionId))
+      .filter((s) => s.kind !== "bg" && !skipOrigins.has(s.origin) && !live.has(s))
       .map(async (s) => {
         const src = sources.find((d) => d.origin === s.origin);
         if (!src) return;
@@ -294,13 +295,15 @@ export async function pruneDeadSessions(
         } catch {
           return; // lost a race / no permission — leave the orphan log, retry next tick
         }
+        jsonCache.delete(jsonPath);
+        // The event log is shared with any live file carrying the same sessionId.
+        if (liveSids.has(s.sessionId)) return;
         const eventsPath = join(src.path, `${s.sessionId}.events.ndjson`);
         try {
           await unlink(eventsPath);
         } catch {
           /* ENOENT or already gone — fine */
         }
-        jsonCache.delete(jsonPath);
         eventLogCache.delete(eventsPath);
       }),
   );
