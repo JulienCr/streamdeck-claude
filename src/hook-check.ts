@@ -19,6 +19,7 @@ import {
   WIN_SETTINGS_FILE,
   WSL_SETTINGS_FILE,
   WSL_SETTINGS_FILE_FROM_WIN,
+  WSL_ENABLED,
 } from "./env.js";
 
 /** Every event the state machine relies on. All are registered catch-all
@@ -51,11 +52,11 @@ interface SettingsTarget {
 }
 
 const POSIX_HOOK_RE = /streamdeck-claude.*notification\.sh/;
-const WINDOWS_HOOK_RE = /streamdeck-claude.*notification\.ps1/;
+const WINDOWS_HOOK_RE = /streamdeck-claude.*notification\.(ps1|mjs)/;
 
 const SETTINGS_TARGETS: SettingsTarget[] = platform() === "win32"
   ? [
-      { origin: "wsl", path: WSL_SETTINGS_FILE_FROM_WIN, scriptRe: POSIX_HOOK_RE },
+      ...(WSL_ENABLED ? [{ origin: "wsl" as const, path: WSL_SETTINGS_FILE_FROM_WIN, scriptRe: POSIX_HOOK_RE }] : []),
       { origin: "windows", path: WIN_SETTINGS_FILE, scriptRe: WINDOWS_HOOK_RE },
     ]
   : [

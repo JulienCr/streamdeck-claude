@@ -313,5 +313,6 @@ export function parseEventLog(text: string): SessionEvent[] {
       // skip malformed line
     }
   }
-  return out;
+  // The native-Windows hook runs async, so lines can land out of order; replay by ts (stable sort).
+  return out.sort((a, b) => a.ts - b.ts);
 }

@@ -47,7 +47,7 @@ Other permission modes (`default`, `acceptEdits`, `auto`, `dontAsk`) keep the de
     a specific integrated-terminal tab. See [`docs/vscode-focus.md`](docs/vscode-focus.md).
   If no match is found, the clipboard copy still happens so you can paste the path.
 - **Long-press (≥500 ms) → reset that session's state log** — useful if a stuck `awaiting` lingers.
-- **Setup key** — wipes all event logs and re-renders every slot in one press. Also self-checks the hook registration: if it's stale or missing (icons would silently break — e.g. a permission padlock that never clears), the key shows an amber **HOOKS** warning. Fix with `pnpm install:hook`, then reload.
+- **Setup key** — wipes all event logs and re-renders every slot in one press. Also self-checks the hook registration: if it's stale or missing (icons would silently break — e.g. a permission padlock that never clears), the key shows an amber **HOOKS** warning. Fix with `pnpm install:hook` (or `pnpm install:hook:native` on native Windows), then reload.
 - **Overview key** — opens the Claude Overview window (or raises it if already running). Needs the binary: `pnpm build:overview` (needs Rust; on WSL it builds with the Windows `cargo.exe`).
 
 ## Compatibility
@@ -62,7 +62,7 @@ Other permission modes (`default`, `acceptEdits`, `auto`, `dontAsk`) keep the de
 
 ## Install
 
-Prereqs everywhere: [pnpm](https://pnpm.io), `jq`, `perl`, Node.js 20+, an Elgato Stream Deck with the SD app installed.
+Prereqs everywhere: [pnpm](https://pnpm.io), Node.js 20+, an Elgato Stream Deck with the SD app installed. macOS and WSL also need `jq` and `perl`.
 
 ### macOS
 
@@ -96,6 +96,24 @@ pnpm sd:validate
 For Warp tab focus on Windows, install `sqlite3` if you don't have it: `winget install SQLite.SQLite`.
 
 After linking, **quit + relaunch the Stream Deck app** (right-click tray icon → Quit). The "Claude Sessions" category appears in the action list.
+
+### Windows (native, no WSL)
+
+For Claude Code running natively on Windows (the CLI or the VS Code extension). Needs only Node.js 20+ and pnpm: no WSL, bash, `jq` or Developer Mode. Run from PowerShell or cmd:
+
+```powershell
+pnpm install
+pnpm build
+pnpm install:hook:native                                      # %USERPROFILE%\.claude\settings.json
+pnpm sd:link:native                                           # junction into %APPDATA%\Elgato\StreamDeck\Plugins
+pnpm exec streamdeck validate com.julien.claudesessions.sdPlugin
+```
+
+Then quit + relaunch the Stream Deck app as above. `pnpm install:hook:native --remove` and `pnpm sd:link:native --unlink` undo the two steps.
+
+The native hook is `hooks/notification.mjs` (Node) rather than `notification.ps1`: `powershell.exe` can take seconds to start, which a synchronous hook adds to every tool call. The installer registers it with `"async": true`, so Claude Code never waits on it; the plugin replays each log sorted by timestamp, so out-of-order lines don't matter.
+
+The plugin looks at WSL sessions only when a WSL distro is installed (it checks `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss` once at startup). Without that check, polling `\\wsl.localhost` paths on a PC without WSL makes Windows pop up its WSL installer.
 
 ## Usage
 

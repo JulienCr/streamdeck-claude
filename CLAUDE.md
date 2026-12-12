@@ -19,6 +19,8 @@ pnpm sd:validate        # @elgato/cli validate manifest + assets (sd-cli.sh pins
 pnpm sd:link / sd:unlink           # (re)create the Windows-side mklink /D into Plugins/
 pnpm install:hook                  # register every event feeding reduceEvents into WSL ~/.claude/settings.json
 pnpm install:hook:windows          # same for Windows %USERPROFILE%\.claude\settings.json (no copy — registers the .ps1 over UNC)
+pnpm install:hook:native           # native Windows, no WSL: registers hooks/notification.mjs (node, async) — `--remove` to undo
+pnpm sd:link:native                # native Windows: junction into %APPDATA%\Elgato\StreamDeck\Plugins — `--unlink` to undo
 pnpm check:hooks                   # diff installed hook config against what install-hook.sh would write
 pnpm check:vscode                  # enumerate VS Code windows + show which one matches a given cwd (debug)
 pnpm icons:render       # regenerate icons/*.svg reference assets from src/icons/
@@ -35,7 +37,7 @@ The Elgato `streamdeck restart` / `streamdeck list` commands fail from WSL with 
 
 Claude Code drops `~/.claude/sessions/<pid>.json` per running CLI session. On Windows the plugin may see two namespaces at once: PIDs from a WSL `claude` and PIDs from a Windows-native `claude.exe` — liveness must be checked separately. On macOS there's only the native namespace (no WSL), so the WSL branch is dormant.
 
-- `src/sessions.ts` reads both `WSL_SESSIONS_DIR_FROM_WIN` (UNC) and `WIN_SESSIONS_DIR` when running on `win32`, only the WSL dir on Linux. Each `SessionInfo` carries an `origin: "wsl" | "windows"` tag that follows it through the pipeline.
+- `src/sessions.ts` reads both `WSL_SESSIONS_DIR_FROM_WIN` (UNC) and `WIN_SESSIONS_DIR` when running on `win32`, only the WSL dir on Linux. On `win32` the WSL source (sessions, `/proc` canary, settings check, reload file) is used only when `WSL_ENABLED` (`env.ts`: a WSL distro is registered under HKCU `Lxss`, read once at startup) — touching `\\wsl.localhost` on a PC without WSL pops up the WSL installer. Each `SessionInfo` carries an `origin: "wsl" | "windows"` tag that follows it through the pipeline.
 - `src/live-pids.ts` spawns nothing: `windows` PIDs are probed with `process.kill(pid, 0)` (EPERM = alive, ESRCH = dead), `wsl` PIDs from a win32 host with `fs.access` on `\\wsl.localhost\<distro>\proc\<pid>` (ENOENT = dead), after a canary probe on `proc\1` (if it fails, the whole WSL check fails). **A failed check must never read as dead:** it reuses the last good answer for `CACHE_FALLBACK_MS` (10s), else an empty set, and reports the origin in `failedOrigins`, which blocks `pruneDeadSessions`. Don't reintroduce `tasklist.exe` / `wsl.exe` spawns here (CPU + conhost churn, see `docs/architecture.md`).
 
 Touching anything PID- or path-related almost always means touching both branches.
@@ -91,7 +93,7 @@ for the two read paths.
 
 ### Hook pipeline (`hooks/` + `scripts/install-hook.sh`)
 
-Every registered Claude Code event runs the same hook script (`notification.sh` on WSL, `notification.ps1` on Windows). Both do exactly one thing: append a single JSON line — `{"ts":…,"event":…}` plus optional fields (see `docs/architecture.md`) — to `~/.claude/sessions/<sid>.events.ndjson`. There is no mapping table; the bash and PowerShell scripts are tiny mirrors of each other. `SessionStart` truncates the log first (clean reset, bounds long-lived sessions), except `source=compact`; `SessionEnd` unlinks it.
+Every registered Claude Code event runs the same hook script (`notification.sh` on WSL, `notification.ps1` on Windows, or `notification.mjs` on native Windows without WSL — registered `async: true` by `install-hook-native.mjs`, which is why `parseEventLog` sorts lines by `ts`). Both do exactly one thing: append a single JSON line — `{"ts":…,"event":…}` plus optional fields (see `docs/architecture.md`) — to `~/.claude/sessions/<sid>.events.ndjson`. There is no mapping table; the bash and PowerShell scripts are tiny mirrors of each other. `SessionStart` truncates the log first (clean reset, bounds long-lived sessions), except `source=compact`; `SessionEnd` unlinks it.
 
 The plugin reads each session's event log every tick and replays it through the pure state machine in `src/session-events.ts` (`reduceEvents`). That function is the single source of truth for state transitions — adding a new state means one new case there plus registering the event in `install-hook.sh`. No `events.json`, no per-state sidecar files, no mtime/TTL/grace heuristics.
 
