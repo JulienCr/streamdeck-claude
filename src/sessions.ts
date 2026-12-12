@@ -4,7 +4,7 @@ import { join } from "node:path";
 import streamDeck from "@elgato/streamdeck";
 import type { SessionState } from "./icons/index.js";
 import type { TerminalKind } from "./terminal-kind.js";
-import { WIN_SESSIONS_DIR, WSL_SESSIONS_DIR, WSL_SESSIONS_DIR_FROM_WIN } from "./env.js";
+import { WIN_SESSIONS_DIR, WSL_ENABLED, WSL_SESSIONS_DIR, WSL_SESSIONS_DIR_FROM_WIN } from "./env.js";
 import { parseEventLog, reduceEvents, type DerivedState, type TodoStatus } from "./session-events.js";
 
 /** WSL or Windows-native Claude Code session — they live in different folders
@@ -21,7 +21,7 @@ export interface SessionSourceDir {
  *  Windows home. From a Linux-side plugin only WSL sessions are visible. */
 export const SESSION_SOURCES: SessionSourceDir[] = platform() === "win32"
   ? [
-      { origin: "wsl", path: WSL_SESSIONS_DIR_FROM_WIN },
+      ...(WSL_ENABLED ? [{ origin: "wsl" as const, path: WSL_SESSIONS_DIR_FROM_WIN }] : []),
       { origin: "windows", path: WIN_SESSIONS_DIR },
     ]
   : [

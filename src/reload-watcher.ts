@@ -1,7 +1,7 @@
 import streamDeck from "@elgato/streamdeck";
 import { stat } from "node:fs/promises";
 import { platform } from "node:os";
-import { WSL_RELOAD_FILE, WSL_RELOAD_FILE_FROM_WIN } from "./env.js";
+import { WIN_HOME, WSL_ENABLED, WSL_RELOAD_FILE, WSL_RELOAD_FILE_FROM_WIN } from "./env.js";
 
 /**
  * Self-reload trigger: when the mtime of this file changes, exit the plugin.
@@ -10,7 +10,8 @@ import { WSL_RELOAD_FILE, WSL_RELOAD_FILE_FROM_WIN } from "./env.js";
  *
  * Touch with `pnpm sd:reload` from the dev box.
  */
-const RELOAD_FILE = platform() === "win32" ? WSL_RELOAD_FILE_FROM_WIN : WSL_RELOAD_FILE;
+const RELOAD_FILE = platform() !== "win32" ? WSL_RELOAD_FILE
+  : WSL_ENABLED ? WSL_RELOAD_FILE_FROM_WIN : `${WIN_HOME}\\.claude\\.streamdeck-claude.reload`;
 
 // Anything newer than this counts as a reload trigger. Captured at process start
 // so a fresh file written *after* startup is correctly detected as an event.
