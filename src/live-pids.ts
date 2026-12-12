@@ -1,7 +1,7 @@
 import { access } from "node:fs/promises";
 import { platform } from "node:os";
 import type { SessionInfo, SessionOrigin } from "./sessions.js";
-import { WSL_PROC_DIR_FROM_WIN } from "./env.js";
+import { WSL_ENABLED, WSL_PROC_DIR_FROM_WIN } from "./env.js";
 
 export type ProbeResult = "alive" | "dead" | "error";
 export type Probe = (pid: number) => Promise<ProbeResult>;
@@ -156,7 +156,7 @@ const onWindows = platform() === "win32";
 /** Windows host: UNC /proc for WSL sessions. Elsewhere every checkable session is native to the host. */
 export const filterLiveSessions = createLivenessChecker({
   wslProbe: onWindows ? procProbe(WSL_PROC_DIR_FROM_WIN) : killProbe,
-  wslCanary: onWindows ? wslProcCanary : undefined,
+  wslCanary: onWindows && WSL_ENABLED ? wslProcCanary : undefined,
   windowsProbe: killProbe,
   canCheckWindows: onWindows,
 });

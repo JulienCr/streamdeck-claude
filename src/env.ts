@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { platform, userInfo } from "node:os";
+import { spawnSync } from "node:child_process";
 
 /**
  * Single source of truth for user-, distro- and host-specific paths used by
@@ -76,3 +77,19 @@ export function toReadablePath(path: string, origin: "wsl" | "windows"): string 
   if (platform() !== "win32" || origin !== "wsl" || !path.startsWith("/")) return path;
   return `\\\\wsl.localhost\\${WSL_DISTRO}${path.replace(/\//g, "\\")}`;
 }
+
+/** HKCU key under which WSL registers each installed distro (one GUID subkey per distro). */
+const LXSS_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss";
+
+/** True if at least one WSL distro is registered for this user. Read once at
+ *  startup, so it costs a single `reg.exe` spawn, not one per tick. */
+function hasWslDistro(): boolean {
+  const r = spawnSync("reg.exe", ["query", LXSS_KEY], { windowsHide: true, encoding: "utf8", timeout: 5000 });
+  return r.status === 0 && /\{[0-9a-f-]+\}/i.test(r.stdout ?? "");
+}
+
+/** Whether the WSL session source is used. Always on outside Windows, where the
+ *  "WSL" branch is the native one. On Windows, only when a distro is installed:
+ *  touching a `\\wsl.localhost` path on a PC without WSL makes Windows offer to
+ *  install it, and the plugin polls those paths every second. */
+export const WSL_ENABLED = platform() !== "win32" || hasWslDistro();

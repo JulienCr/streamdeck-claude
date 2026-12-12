@@ -251,3 +251,23 @@ test("lastEventAt is the ts of the last event, undefined for an empty log", () =
   assert.equal(reduceEvents([{ ts: 10, event: "UserPromptSubmit" }, { ts: 25, event: "Stop" }]).lastEventAt, 25);
   assert.equal(reduceEvents([]).lastEventAt, undefined);
 });
+
+test("parseEventLog replays lines by ts, so async hooks that land out of order still reduce right", () => {
+  // The PreToolUse that raised the prompt was written after its PermissionRequest.
+  const log = [
+    { ts: 1, event: "UserPromptSubmit" },
+    { ts: 3, event: "PermissionRequest" },
+    { ts: 2, event: "PreToolUse", tool: "Bash" },
+  ].map((l) => JSON.stringify(l)).join("\n");
+  const events = parseEventLog(log);
+  assert.deepEqual(events.map((e) => e.ts), [1, 2, 3]);
+  assert.equal(reduceEvents(events).awaitingPermission, true);
+});
+
+test("parseEventLog keeps file order for equal ts", () => {
+  const log = [
+    { ts: 5, event: "PreToolUse", tool: "AskUserQuestion" },
+    { ts: 5, event: "PostToolUse", tool: "AskUserQuestion" },
+  ].map((l) => JSON.stringify(l)).join("\n");
+  assert.deepEqual(parseEventLog(log).map((e) => e.event), ["PreToolUse", "PostToolUse"]);
+});

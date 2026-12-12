@@ -49,7 +49,7 @@ export default {
     {
       name: "inject-build-env",
       transform(code, id) {
-        if (!id.endsWith("/src/env.ts")) return null;
+        if (!id.replace(/\\/g, "/").endsWith("/src/env.ts")) return null;
         return {
           code: code
             .replace(/__BUILD_WSL_HOME__/g, BUILD_WSL_HOME)
