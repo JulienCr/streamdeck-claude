@@ -43,6 +43,7 @@ export async function renderAll(
     slotState.origin = entry?.session.origin;
     slotState.terminal = entry?.session.terminal;
     slotState.pid = entry?.session.pid;
+    slotState.label = entry?.session.label;
     // entry undefined (slot vide) → killable=true, sans risque : onKeyDown sort tôt sur un slot vide avant de lire ce flag.
     slotState.killable = entry?.session.kind !== "bg";
 

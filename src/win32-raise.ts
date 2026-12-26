@@ -44,6 +44,29 @@ public class W {
 }`;
 
 /**
+ * PowerShell that raises a known HWND to the foreground. Attaches our input
+ * queue to the current foreground's so the foreground lock transfers (the
+ * plugin is a Stream Deck child and a bare SetForegroundWindow is refused).
+ * Raise only: no keystroke is sent. Needs `TYPES_GUARD` (included here).
+ */
+export function raiseWindowScript(hwnd: string): string {
+  return `${TYPES_GUARD}
+$h = [IntPtr]([int64]${hwnd})
+$cur = [W]::GetCurrentThreadId()
+$dummy = [uint32]0
+$fg = [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$dummy)
+$attached = $false
+if ($fg -ne $cur) { $attached = [W]::AttachThreadInput($fg, $cur, $true) }
+[W]::ShowWindow($h, 9) | Out-Null
+[W]::BringWindowToTop($h) | Out-Null
+$sfw = [W]::SetForegroundWindow($h)
+Start-Sleep -Milliseconds 60
+if ($attached) { [W]::AttachThreadInput($fg, $cur, $false) | Out-Null }
+Write-Output ("OK attach={0} sfw={1} h={2}" -f $attached, $sfw, $h)
+`;
+}
+
+/**
  * Run a PowerShell script via `-EncodedCommand`: stdin mode (`-Command -`) silently
  * swallows scripts containing multi-line here-strings (the Add-Type block).
  *

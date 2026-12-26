@@ -152,8 +152,8 @@ export async function handle(
     const sessionId = decodeURIComponent(focusMatch[1]);
     const entry = findLiveEntry(deps, sessionId);
     if (!entry) return send(404, { error: "unknown session" });
-    const { cwd, terminal, origin } = entry.session;
-    send(200, await focusTerminalForSession({ cwd, terminal, origin }));
+    const { cwd, label, pid, terminal, origin } = entry.session;
+    send(200, await focusTerminalForSession({ cwd, label, pid, terminal, origin }));
     return;
   }
   const detailsMatch = /^\/sessions\/([^/]+)\/details$/.exec(path);

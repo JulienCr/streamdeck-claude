@@ -45,6 +45,10 @@ Other permission modes (`default`, `acceptEdits`, `auto`, `dontAsk`) keep the de
   - **VS Code** — raises the VS Code window whose workspace matches the session
     (WSL-remote or native; macOS and Windows). Window-level only — it can't pick
     a specific integrated-terminal tab. See [`docs/vscode-focus.md`](docs/vscode-focus.md).
+  - **Alacritty** — raises the Alacritty window whose title matches the session name
+    (Windows only; Windows-native Claude sessions are matched through their process
+    ancestry, so only that Alacritty process's windows are considered). Sessions
+    started before this feature keep their old terminal stamp: restart them once.
   If no match is found, the clipboard copy still happens so you can paste the path.
 - **Long-press (≥500 ms) → reset that session's state log** — useful if a stuck `awaiting` lingers.
 - **Setup key** — wipes all event logs and re-renders every slot in one press. Also self-checks the hook registration: if it's stale or missing (icons would silently break — e.g. a permission padlock that never clears), the key shows an amber **HOOKS** warning. Fix with `pnpm install:hook`, then reload.

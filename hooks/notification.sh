@@ -69,6 +69,10 @@ if [ "$EVENT" = "SessionStart" ]; then
     TERM_KIND="warp"
   elif [ "${TERM_PROGRAM:-}" = "iTerm.app" ]; then
     TERM_KIND="iterm"
+  elif [ "${TERM:-}" = "alacritty" ]; then
+    # Alacritty's default $TERM. Only reaches WSL when the Windows env is forwarded
+    # (WSLENV); Windows-native sessions are detected by the .ps1 hook instead.
+    TERM_KIND="alacritty"
   else
     TERM_KIND="other"
   fi

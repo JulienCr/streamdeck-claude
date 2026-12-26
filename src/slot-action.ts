@@ -32,6 +32,8 @@ export interface SlotState {
   terminal?: TerminalKind;
   /** Bound session pid — required to kill the process on a ≥3s hold. */
   pid?: number;
+  /** Bound session label (name or cwd basename) — alacritty window matching. */
+  label?: string;
   /** Wall-clock ms du début d'arming (≥LONG_PRESS_MS tenu). undefined = pas en
    *  arming. Lu par le render-loop pour dessiner l'anneau "KILL". */
   killArmingSince?: number;
@@ -164,6 +166,8 @@ export class SlotAction extends SingletonAction {
       await copyToClipboard(cwd);
       const res = await focusTerminalForSession({
         cwd,
+        label: slot?.label ?? "",
+        pid: slot?.pid ?? 0,
         terminal: slot?.terminal ?? "unknown",
         origin: slot?.origin ?? "wsl",
       });

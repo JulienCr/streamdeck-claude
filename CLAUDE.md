@@ -75,6 +75,9 @@ compaction; a wiped event log reads as `unknown` until the next `SessionStart`):
   (title-based scoring in `vscode-window-match.ts`; Windows enumerates via
   `Get-Process Code` + raises the HWND, macOS via System Events `AXRaise`).
   Window-level only — no integrated-terminal-tab precision.
+- **alacritty** → `alacritty-focus.ts` (Windows only): walks the session pid up to its
+  `alacritty.exe` ancestor, then raises the window titled with the session name
+  (`alacritty-window-match.ts`). Stamped by the `.ps1` hook via ancestry (`.sh` hook: `TERM=alacritty`).
 - **iterm** → placeholder (not implemented).
 - **other** → bare terminal, nothing to raise.
 - **unknown** → back-compat: try Warp, then VS Code.

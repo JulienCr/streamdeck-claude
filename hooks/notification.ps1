@@ -74,6 +74,24 @@ if ($eventName -eq 'SessionStart' -and $source -ne 'compact') {
     Set-Content -Path $target -Value '' -NoNewline -Encoding utf8
 }
 
+# Alacritty sets no env marker we can rely on, so walk the process ancestry:
+# a hook spawned from a shell hosted by alacritty.exe has it as an ancestor.
+# Capped at 40 hops; any lookup failure reads as "not alacritty".
+function Test-AlacrittyAncestor {
+    try {
+        $rows = @{}
+        foreach ($proc in (Get-CimInstance Win32_Process)) { $rows[[int]$proc.ProcessId] = $proc }
+        $cur = [int]$PID
+        for ($i = 0; $i -lt 40 -and $rows.ContainsKey($cur); $i++) {
+            $pp = [int]$rows[$cur].ParentProcessId
+            if ($rows.ContainsKey($pp) -and $rows[$pp].Name -ieq 'alacritty.exe') { return $true }
+            if ($pp -eq $cur) { break }
+            $cur = $pp
+        }
+    } catch { }
+    return $false
+}
+
 # Terminal host, captured once at SessionStart for the focus-on-press feature.
 # Canonical values mirror src/terminal-kind.ts.
 $termKind = ''
@@ -84,6 +102,8 @@ if ($eventName -eq 'SessionStart') {
         $termKind = 'warp'
     } elseif ($env:TERM_PROGRAM -eq 'iTerm.app') {
         $termKind = 'iterm'
+    } elseif (Test-AlacrittyAncestor) {
+        $termKind = 'alacritty'
     } else {
         $termKind = 'other'
     }
