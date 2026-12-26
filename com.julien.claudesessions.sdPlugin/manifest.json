@@ -79,6 +79,31 @@
           "ShowTitle": false
         }
       ]
+    },
+    {
+      "Name": "Claude Sessions Monitor",
+      "UUID": "com.julien.claudesessions.monitor",
+      "Icon": "imgs/actions/monitor/icon",
+      "Tooltip": "Lists active Claude Code sessions on the touch strip. Turn the dial to select one; press it or tap the strip to bring its terminal forward.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/monitor/icon",
+          "TitleAlignment": "middle",
+          "ShowTitle": false
+        }
+      ],
+      "Encoder": {
+        "layout": "layouts/sessions-strip.json",
+        "TriggerDescription": {
+          "Rotate": "Select session",
+          "Push": "Bring session to front",
+          "Touch": "Bring session to front"
+        }
+      }
     }
   ]
 }

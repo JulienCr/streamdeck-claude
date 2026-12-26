@@ -3,6 +3,7 @@ import { ANIMATION_FRAMES } from "./icons/index.js";
 import { SlotAction } from "./slot-action.js";
 import { SetupAction } from "./setup-action.js";
 import { OverviewAction } from "./overview-action.js";
+import { MonitorAction } from "./monitor-action.js";
 import { startResidentOverview } from "./overview-launcher.js";
 import { watchForReload } from "./reload-watcher.js";
 import { createStateTracker } from "./state-tracker.js";
@@ -27,6 +28,7 @@ async function runSlowTick(): Promise<void> {
   try {
     const entries = await tracker.tick(slotAction.orderedActions().length);
     await renderAll(slotAction, entries, frame);
+    await monitorAction.renderAll();
   } catch (err) {
     streamDeck.logger.error("tick failed", err);
   } finally {
@@ -63,10 +65,12 @@ async function killSlot(pid: number, sessionId: string, origin: SessionOrigin): 
 
 const slotAction = new SlotAction(resetSlot, killSlot);
 const setupAction = new SetupAction(refreshNow);
+const monitorAction = new MonitorAction(tracker.getEntries);
 
 streamDeck.actions.registerAction(slotAction);
 streamDeck.actions.registerAction(setupAction);
 streamDeck.actions.registerAction(new OverviewAction());
+streamDeck.actions.registerAction(monitorAction);
 await streamDeck.connect();
 void startResidentOverview();
 startOverviewServer({ getEntries: tracker.getEntries, getSlotCount: () => slotAction.orderedActions().length, killSession: killSlot });
